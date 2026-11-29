@@ -254,8 +254,17 @@ def _process_csv(src, dst, fn, header_row, overrides):
         csv.writer(f, delimiter=dialect.delimiter).writerows(out)
 
 
+def _scrub_workbook_properties(wb):
+    """يمسح بيانات الملف الوصفية (المؤلف، العنوان...) لأنها ممكن تحتوي أسماء."""
+    p = wb.properties
+    for attr in ("creator", "lastModifiedBy", "title", "subject", "description",
+                 "keywords", "category", "contentStatus"):
+        setattr(p, attr, None)
+
+
 def _process_xlsx(src, dst, fn, header_row, overrides, stats):
     from openpyxl import load_workbook
+    from openpyxl.comments import Comment
     wb = load_workbook(src)
     for ws in wb.worksheets:
         headers = [c.value for c in ws[header_row]] if ws.max_row >= header_row else []
@@ -264,6 +273,12 @@ def _process_xlsx(src, dst, fn, header_row, overrides, stats):
             for cell in row:
                 if type(cell).__name__ == "MergedCell":
                     continue
+                # التعليقات: نفس معالجة الخلايا (بتتحمي وبتترجع في unmask)، والمؤلف بيتمسح
+                if cell.comment is not None:
+                    old = cell.comment
+                    new_text = fn(ws.title, None, None, old.text)
+                    cell.comment = Comment(new_text if isinstance(new_text, str) else "",
+                                           "GOVSHIELD", height=old.height, width=old.width)
                 if cell.data_type == "f":
                     stats[("formula_cells_skipped",)] += 1
                     continue
@@ -273,6 +288,7 @@ def _process_xlsx(src, dst, fn, header_row, overrides, stats):
                 t = types[idx] if (cell.row > header_row and idx < len(types)) else None
                 h = headers[idx] if (cell.row > header_row and idx < len(headers)) else None
                 cell.value = fn(ws.title, h, t, cell.value)
+    _scrub_workbook_properties(wb)
     wb.save(dst)
 
 
