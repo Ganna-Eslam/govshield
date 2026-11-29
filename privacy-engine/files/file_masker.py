@@ -254,33 +254,117 @@ def _process_csv(src, dst, fn, header_row, overrides):
         csv.writer(f, delimiter=dialect.delimiter).writerows(out)
 
 
+_STR_LITERAL = re.compile(r'"((?:[^"]|"")*)"')
+_HF_NAMES = ("oddHeader", "oddFooter", "evenHeader", "evenFooter", "firstHeader", "firstFooter")
+
+
+def _m(fn, label, text):
+    """يمرّر نص عادي على نفس منطق الخلايا (بيتحمي وبيرجع في unmask)."""
+    if not isinstance(text, str) or not text:
+        return text
+    out = fn(label, None, None, text)
+    return out if isinstance(out, str) else text
+
+
+def _mask_formula(fn, label, formula, sheet_map):
+    """بيحمي النصوص الثابتة (بين علامات تنصيص) جوه الفورمولا، ويحدّث أسماء الشيتات اللي اتغيّرت."""
+    def repl(m):
+        inner = m.group(1).replace('""', '"')
+        out = _m(fn, label, inner)
+        return '"' + out.replace('"', '""') + '"'
+    f = _STR_LITERAL.sub(repl, formula)
+    for old, new in sheet_map.items():
+        f = f.replace(f"'{old}'!", f"'{new}'!").replace(f"{old}!", f"{new}!")
+    return f
+
+
+def _rename_sensitive_sheets(wb, fn, stats):
+    """أسماء الشيتات مينفعش تحتوي [ ] فمفيش Tokens فيها: الاسم الحساس بيتبدل باسم محايد
+    (ومش بيرجع في unmask)."""
+    mapping, used = {}, {w.title for w in wb.worksheets}
+    for i, ws in enumerate(wb.worksheets, start=1):
+        old = ws.title
+        if _m(fn, "(sheet name)", old) != old:
+            new = f"Sheet_{i}"
+            while new in used:
+                new += "_"
+            used.add(new)
+            mapping[old] = new
+    for old, new in mapping.items():
+        wb[old].title = new
+        stats[("sheet_names_replaced",)] += 1
+    return mapping
+
+
+def _mask_header_footer(ws, fn):
+    for name in _HF_NAMES:
+        hf = getattr(ws, name, None)
+        if hf is None:
+            continue
+        for side in ("left", "center", "right"):
+            part = getattr(hf, side, None)
+            if part is not None and part.text:
+                part.text = _m(fn, ws.title, part.text)
+
+
 def _scrub_workbook_properties(wb):
-    """يمسح بيانات الملف الوصفية (المؤلف، العنوان...) لأنها ممكن تحتوي أسماء."""
+    """يمسح بيانات الملف الوصفية (المؤلف، العنوان...) والخصائص المخصصة."""
     p = wb.properties
     for attr in ("creator", "lastModifiedBy", "title", "subject", "description",
                  "keywords", "category", "contentStatus"):
         setattr(p, attr, None)
+    cdp = getattr(wb, "custom_doc_props", None)
+    if cdp is not None and getattr(cdp, "props", None):
+        del cdp.props[:]
 
 
 def _process_xlsx(src, dst, fn, header_row, overrides, stats):
     from openpyxl import load_workbook
     from openpyxl.comments import Comment
     wb = load_workbook(src)
+    sheet_map = _rename_sensitive_sheets(wb, fn, stats)
+
+    # Named ranges على مستوى الملف وعلى مستوى كل شيت
+    scopes = [("(workbook)", wb.defined_names)]
+    scopes += [(w.title, getattr(w, "defined_names", None)) for w in wb.worksheets]
+    for label, names in scopes:
+        if not names:
+            continue
+        for _, dn in list(names.items()):
+            if isinstance(dn.attr_text, str):
+                dn.attr_text = _mask_formula(fn, label, dn.attr_text, sheet_map)
+
     for ws in wb.worksheets:
+        _mask_header_footer(ws, fn)
         headers = [c.value for c in ws[header_row]] if ws.max_row >= header_row else []
         types = [classify_header(h, overrides) for h in headers]
         for row in ws.iter_rows(min_row=1):
             for cell in row:
                 if type(cell).__name__ == "MergedCell":
                     continue
-                # التعليقات: نفس معالجة الخلايا (بتتحمي وبتترجع في unmask)، والمؤلف بيتمسح
+                # التعليقات: نفس معالجة الخلايا، واسم الكاتب بيتمسح
                 if cell.comment is not None:
                     old = cell.comment
-                    new_text = fn(ws.title, None, None, old.text)
-                    cell.comment = Comment(new_text if isinstance(new_text, str) else "",
-                                           "GOVSHIELD", height=old.height, width=old.width)
+                    cell.comment = Comment(_m(fn, ws.title, old.text) or "", "GOVSHIELD",
+                                           height=old.height, width=old.width)
+                # الروابط (mailto: وغيره)
+                link = cell.hyperlink
+                if link is not None:
+                    tip, disp = _m(fn, ws.title, link.tooltip), _m(fn, ws.title, link.display)
+                    if link.target:
+                        cell.hyperlink = _m(fn, ws.title, link.target)
+                        cell.hyperlink.tooltip, cell.hyperlink.display = tip, disp
+                    else:
+                        link.tooltip, link.display = tip, disp
+                # الفورمولات: النصوص الثابتة جواها بتتحمي
                 if cell.data_type == "f":
-                    stats[("formula_cells_skipped",)] += 1
+                    if isinstance(cell.value, str):
+                        new = _mask_formula(fn, ws.title, cell.value, sheet_map)
+                        if new != cell.value:
+                            cell.value = new
+                            stats[("formula_cells_masked",)] += 1
+                    else:
+                        stats[("formula_cells_skipped",)] += 1
                     continue
                 if cell.row == header_row:
                     continue
@@ -290,7 +374,6 @@ def _process_xlsx(src, dst, fn, header_row, overrides, stats):
                 cell.value = fn(ws.title, h, t, cell.value)
     _scrub_workbook_properties(wb)
     wb.save(dst)
-
 
 def process_file(src, dst, fn, stats, header_row=1, overrides=None):
     ext = os.path.splitext(src)[1].lower()
