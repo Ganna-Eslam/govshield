@@ -3,13 +3,38 @@ CLI for masking / de-masking CSV and XLSX files.
 
   python mask_file.py mask   data.csv
   python mask_file.py unmask data.masked.csv
+
+Exit codes: 0 ok, 1 error, 2 output rejected (an original value was found in the masked file).
 """
 import argparse
 import os
 import sys
 
 sys.stdout.reconfigure(encoding="utf-8")
+sys.stderr.reconfigure(encoding="utf-8")
 ROOT = os.path.dirname(os.path.abspath(__file__))
+
+
+def _parse_overrides(items):
+    out = {}
+    for c in items:
+        if "=" not in c:
+            raise ValueError(f"--col expects HEADER=TYPE, got: {c!r}")
+        header, etype = c.rsplit("=", 1)
+        out[header] = etype
+    return out
+
+
+def _key_path(key_dir, masked_file):
+    """مسار المفتاح لما --key-dir يتحدد (نفس اسم الملف المحمي + .key). None = الافتراضي."""
+    if not key_dir:
+        return None
+    os.makedirs(key_dir, exist_ok=True)
+    return os.path.join(key_dir, os.path.basename(masked_file) + ".key")
+
+
+def _same_dir(a, b):
+    return os.path.dirname(os.path.abspath(a)) == os.path.dirname(os.path.abspath(b))
 
 
 def main():
@@ -19,44 +44,71 @@ def main():
     p.add_argument("-o", "--output")
     p.add_argument("--map-file", help="encrypted mapping file (default: <masked>.map.enc)")
     p.add_argument("--key-file", help="encryption key file (default: <masked>.key)")
+    p.add_argument("--key-dir", help="keep the key in this folder instead of next to the masked file "
+                                     "(use the same --key-dir for unmask)")
     p.add_argument("--header-row", type=int, default=1)
     p.add_argument("--col", action="append", default=[], metavar="HEADER=TYPE",
                    help="force a column type, e.g. --col \"الاسم=PERSON\" or --col \"Product Name=SKIP\"")
     p.add_argument("--no-ner", action="store_true",
                    help="disable HuggingFace NER models (much faster, dictionary + regex only)")
+    p.add_argument("--debug", action="store_true", help="show full tracebacks (may include file details)")
     a = p.parse_args()
 
     if a.no_ner:  # must be set BEFORE importing the engine
         os.environ["GOVSHIELD_NER_MODEL"] = "none"
         os.environ["GOVSHIELD_NER_MODEL_EN"] = "none"
     sys.path.insert(0, os.path.join(ROOT, "privacy-engine", "files"))
-    from file_masker import mask_file, unmask_file
+    from file_masker import mask_file, unmask_file, LeakDetected
+
+    if a.key_file and a.key_dir:
+        print("ERROR: use either --key-file or --key-dir, not both", file=sys.stderr)
+        return 1
 
     stem, ext = os.path.splitext(a.input)
-    if a.action == "mask":
-        out = a.output or f"{stem}.masked{ext}"
-        overrides = dict(c.rsplit("=", 1) for c in a.col)
-        r = mask_file(a.input, out, a.map_file, a.key_file, a.header_row, overrides)
-        print(f"Masked file : {r['output']}")
-        print(f"Mapping     : {r['map_file']}  (encrypted)")
-        print(f"Key         : {r['key_file']}")
-        print(f"Unique tokens: {r['unique_tokens']}\n")
-        print(f"{'SHEET':12} {'COLUMN':25} {'TYPE':10} COUNT")
-        for k, n in sorted(r["stats"].items(), key=lambda x: str(x[0])):
-            if len(k) == 3:
-                print(f"{str(k[0]):12} {str(k[1]):25} {k[2]:10} {n}")
-            else:
+    try:
+        if a.action == "mask":
+            out = a.output or f"{stem}.masked{ext}"
+            key_file = a.key_file or _key_path(a.key_dir, out)
+            overrides = _parse_overrides(a.col)
+            r = mask_file(a.input, out, a.map_file, key_file, a.header_row, overrides)
+            print(f"Masked file : {r['output']}")
+            print(f"Mapping     : {r['map_file']}  (encrypted)")
+            print(f"Key         : {r['key_file']}")
+            print(f"Unique tokens: {r['unique_tokens']}\n")
+            print(f"{'SHEET':12} {'COLUMN':25} {'TYPE':10} COUNT")
+            for k, n in sorted(r["stats"].items(), key=lambda x: str(x[0])):
+                if len(k) == 3:
+                    print(f"{str(k[0]):12} {str(k[1]):25} {k[2]:10} {n}")
+                else:
+                    print(f"{k[0]}: {n}")
+            print("\nWARNING: keep the key + mapping files private and NEVER upload them "
+                  "with the masked file.")
+            if _same_dir(r["key_file"], r["output"]):
+                print("WARNING: the key is stored next to the masked file. "
+                      "Use --key-dir <private folder> to keep it elsewhere.")
+        else:
+            base = stem[:-7] if stem.endswith(".masked") else stem
+            out = a.output or f"{base}.restored{ext}"
+            key_file = a.key_file or _key_path(a.key_dir, a.input)
+            r = unmask_file(a.input, out, a.map_file, key_file, a.header_row)
+            print(f"Restored file: {r['output']}")
+            for k, n in r["stats"].items():
                 print(f"{k[0]}: {n}")
-        print("\nWARNING: keep the key + mapping files private and NEVER upload them "
-              "with the masked file.")
-    else:
-        base = stem[:-7] if stem.endswith(".masked") else stem
-        out = a.output or f"{base}.restored{ext}"
-        r = unmask_file(a.input, out, a.map_file, a.key_file, a.header_row)
-        print(f"Restored file: {r['output']}")
-        for k, n in r["stats"].items():
-            print(f"{k[0]}: {n}")
+        return 0
+    except LeakDetected as e:
+        print(f"REJECTED: {e}\nNo masked file, mapping or key was written.", file=sys.stderr)
+        return 2
+    except (ValueError, FileNotFoundError, PermissionError) as e:
+        if a.debug:
+            raise
+        print(f"ERROR: {e}", file=sys.stderr)
+        return 1
+    except Exception as e:  # رسالة عامة: التفاصيل ممكن تحتوي على جزء من الملف
+        if a.debug:
+            raise
+        print(f"ERROR: unexpected {type(e).__name__} (rerun with --debug for details)", file=sys.stderr)
+        return 1
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

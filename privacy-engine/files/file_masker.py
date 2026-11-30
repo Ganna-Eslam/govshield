@@ -415,7 +415,60 @@ def load_mapping(map_file, key_file):
     except InvalidToken:
         raise ValueError("Wrong key for this mapping file")
 
+import html
+import zipfile
 
+_MIN_NEEDLE = 4
+_XML_PARTS = (".xml", ".rels", ".vml")
+
+
+class LeakDetected(RuntimeError):
+    """الملف الناتج لسه فيه قيمة أصلية: بيترفض ويتمسح (fail-closed)."""
+
+
+def _needles(mapping):
+    """القيمة الأصلية -> الـToken (بنتجاهل القيم القصيرة جدًا)."""
+    return {str(v): t for t, v in mapping.items() if len(str(v).strip()) >= _MIN_NEEDLE}
+
+
+def _leak_in(data, name, needles):
+    text = data.decode("utf-8", errors="ignore")
+    views = [text]
+    if name.lower().endswith(_XML_PARTS):
+        views.append(html.unescape(text))          # &amp; و &#1571; وغيره
+    elif name == "(csv)":
+        views.append(text.replace('""', '"'))      # علامات التنصيص المزدوجة في CSV
+    for value, token in needles.items():
+        if any(value in v for v in views):
+            return token
+    return None
+
+
+def _verify_output(dst, mapping):
+    """آخر خط دفاع: بيدوّر على أي قيمة أصلية في الملف الناتج. الرسالة مفيهاش القيمة نفسها."""
+    needles = _needles(mapping)
+    if not needles:
+        return
+
+    def fail(token, part):
+        m = re.match(r"\[\[([A-Z]+)_", token)
+        kind = m.group(1) if m else "sensitive"
+        raise LeakDetected(f"masked output rejected: an original {kind} value was still found in {part}")
+
+    if zipfile.is_zipfile(dst):
+        with zipfile.ZipFile(dst) as z:
+            for info in z.infolist():
+                token = _leak_in(info.filename.encode("utf-8"), "(name)", needles)
+                if token:
+                    fail(token, "a file name inside the archive")
+                token = _leak_in(z.read(info), info.filename, needles)
+                if token:
+                    fail(token, info.filename)
+    else:
+        with open(dst, "rb") as f:
+            token = _leak_in(f.read(), "(csv)", needles)
+        if token:
+            fail(token, "the output file")
 # ---------------------------------------------------------------- public API
 def mask_file(src, dst, map_file=None, key_file=None, header_row=1, overrides=None):
     map_file = map_file or dst + ".map.enc"
@@ -426,7 +479,17 @@ def mask_file(src, dst, map_file=None, key_file=None, header_row=1, overrides=No
         raise ValueError(f"Invalid type(s) {bad}. Valid: {sorted(VALID_TYPES)}")
 
     vault, stats = TokenVault(), Counter()
-    process_file(src, dst, _make_mask_fn(vault, stats), stats, header_row, overrides)
+    try:
+        process_file(src, dst, _make_mask_fn(vault, stats), stats, header_row, overrides)
+        _verify_output(dst, vault.mapping)
+    except BaseException:
+        # fail-closed: never leave a partial or unverified output; never delete the source
+        if os.path.abspath(dst) != os.path.abspath(src) and os.path.exists(dst):
+            try:
+                os.remove(dst)
+            except OSError:
+                pass
+        raise
     save_mapping(vault.mapping, map_file, key_file)
     return {"output": dst, "map_file": map_file, "key_file": key_file,
             "unique_tokens": len(vault.mapping), "stats": stats}
