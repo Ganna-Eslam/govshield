@@ -1,0 +1,4 @@
+# Tests only (Arabic test images when Pillow has no raqm)
+-r requirements.txt
+arabic-reshaper
+python-bidi

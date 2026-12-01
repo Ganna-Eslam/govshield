@@ -1,15 +1,7 @@
-fastapi
-uvicorn
-pydantic
-transformers
-torch
-openpyxl
-cryptography
-streamlit
-pandas
 pytesseract
 Pillow
 PyMuPDF
-# tests only (Arabic test images when Pillow has no raqm)
-arabic-reshaper
-python-bidi
+openpyxl
+cryptography
+pandas
+streamlit
