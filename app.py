@@ -243,7 +243,8 @@ def _mask_text():
 
 
 def _clear_session():
-    for k in ("mapping", "text_result", "text_restored", "ai_reply", "file_result", "file_restored"):
+    for k in ("mapping", "text_result", "text_restored", "ai_reply", "file_result", "file_restored",
+              "image_vault", "ocr_result"):
         st.session_state.pop(k, None)
     st.session_state.mapping = {}
 
@@ -445,9 +446,19 @@ def tab_file():
 # ================================================================== UI: images / scanned PDF tab
 def tab_image():
     st.subheader("Images and scanned PDF: OCR, then cover sensitive text")
-    st.caption("Masking is irreversible: sensitive words are painted over, there is no mapping and "
-               "nothing to restore. If the file cannot be read or verified it is blocked.")
     import ocr_engine
+    mode_label = st.radio(
+        "How to protect",
+        ["Black boxes (default, irreversible)", "Tokens (the AI reply can be restored)"],
+        key="ocr_mode", horizontal=True)
+    mode = "token" if mode_label.startswith("Tokens") else "redact"
+    if mode == "redact":
+        st.caption("Sensitive words are covered with black boxes. There is no mapping and nothing to restore. "
+                   "If the file cannot be read or verified it is blocked.")
+    else:
+        st.caption("Each sensitive item is replaced by a token such as [[PERSON_1]]. The mapping stays in this "
+                   "session's memory and is used to restore the AI's text reply in the Text tab. "
+                   "The image itself is never restored. Items that cannot be tokenised safely stay black boxes.")
     ok, reason = ocr_engine.ocr_ready()
     if not ok:
         st.error(f"OCR is not available: {reason}")
@@ -469,10 +480,16 @@ def tab_image():
                 with open(src, "wb") as f:
                     f.write(data)
                 try:
-                    r = ocr_engine.protect_file(src, dst)
+                    vault = st.session_state.setdefault("image_vault", ocr_engine.ImageVault())
+                    r = ocr_engine.protect_file(src, dst, mode, vault if mode == "token" else None, review=True)
+                    if mode == "token":
+                        st.session_state.mapping.update(r["mapping"])
                     with open(dst, "rb") as f:
                         st.session_state.ocr_result = {"bytes": f.read(), "stats": r["stats"],
-                                                       "ext": ext, "stem": Path(up.name).stem}
+                                                       "ext": ext, "stem": Path(up.name).stem, "mode": mode,
+                                                       "tokens": len(r.get("mapping") or {}),
+                                                       "fallbacks": r.get("fallbacks", 0),
+                                                       "review": r.get("review", [])}
                 except ocr_engine.OcrBlocked as e:
                     st.session_state.pop("ocr_result", None)
                     st.error(f"Blocked: {e}. Nothing was produced.")
@@ -480,9 +497,13 @@ def tab_image():
                     st.session_state.pop("ocr_result", None)
                     st.error("Blocked: protection failed. Nothing was produced.")
     res = st.session_state.get("ocr_result")
-    if res and res["ext"] == ext:
+    if res and res["ext"] == ext and res.get("mode") == mode:
         n = sum(res["stats"].values())
         st.success(f"Done. {n} item(s) covered.")
+        if mode == "token":
+            st.caption(f"{res['tokens']} token(s) in this session's mapping so far. "
+                       + (f"{res['fallbacks']} item(s) stayed as black boxes (not tokenised). " if res["fallbacks"] else "")
+                       + "Paste the AI's reply in the Text tab and use De-mask response.")
         rows = {}
         for (page, _, t), c in res["stats"].items():
             rows[(page, t)] = rows.get((page, t), 0) + c
@@ -494,6 +515,28 @@ def tab_image():
         mime = {".pdf": "application/pdf", ".png": "image/png", ".jpg": "image/jpeg",
                 ".jpeg": "image/jpeg", ".bmp": "image/bmp", ".tif": "image/tiff", ".tiff": "image/tiff"}[ext]
         st.download_button("Download protected file", res["bytes"], f"{res['stem']}.masked{ext}", mime)
+        if mode == "token" and res.get("review"):
+            st.markdown("#### Check what the OCR read")
+            st.caption("A token stores the value the OCR read. If it misread a character, the restored reply "
+                       "would contain the wrong value. Compare each crop of the original with the value, "
+                       "fix it if needed, then save. Crops stay in this session's memory only.")
+            groups = {}
+            for item in res["review"]:
+                groups.setdefault(item["token"], []).append(item)
+            for tok, items in groups.items():
+                c1, c2 = st.columns([2, 3])
+                c1.image(items[0]["crop"])
+                c2.text_input(tok, value=st.session_state.mapping.get(tok, ""), key=f"rv_{tok}")
+            if st.button("Save corrections", key="rv_save"):
+                vault = st.session_state.image_vault
+                changed = 0
+                for tok in groups:
+                    new = st.session_state.get(f"rv_{tok}", "").strip()
+                    if new and new != vault.mapping.get(tok):
+                        vault.correct(tok, new)
+                        st.session_state.mapping[tok] = new
+                        changed += 1
+                st.success(f"{changed} value(s) corrected." if changed else "No changes.")
 
 
 # ================================================================== UI: about tab

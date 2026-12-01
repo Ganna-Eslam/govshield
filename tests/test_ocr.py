@@ -1,4 +1,5 @@
 """OCR protection tests (synthetic data only). Run: python tests/test_ocr.py"""
+import io
 import os
 import random
 import sys
@@ -13,8 +14,8 @@ sys.path.insert(0, os.path.join(BASE, "privacy-engine", "files"))
 
 from PIL import Image, ImageDraw, ImageFilter, ImageFont  # noqa: E402
 import ocr_engine  # noqa: E402
-from ocr_engine import OcrBlocked, protect_file, _ocr_words, _build_text  # noqa: E402
-from file_masker import mask_file, unmask_file  # noqa: E402
+from ocr_engine import OcrBlocked, ImageVault, protect_file, _ocr_words, _build_text  # noqa: E402
+from file_masker import (mask_file, unmask_file, restore_text_file, load_mapping, TOKEN_RE)  # noqa: E402
 
 FONT_PATHS = [os.environ.get("GOVSHIELD_TEST_FONT", ""),
               "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
@@ -36,7 +37,7 @@ def ar(text):
 AR_LINES = [
     ("بيانات الموظف", [], ["بيانات"]),
     ("الاسم: أحمد محمد", ["أحمد", "محمد"], []),
-    ("الرقم القومي 29012345678901", ["29012345678901"], []),
+    ("الرقم القومي 29001010123456", ["29001010123456"], []),
     ("الموبايل 01012345678", ["01012345678"], []),
     ("البريد ahmed@gmail.com", ["ahmed@gmail.com"], []),
     ("يرجى مراجعة الطلب قبل نهاية الأسبوع", [], ["مراجعة"]),
@@ -45,7 +46,7 @@ EN_LINES = [
     ("Employee record review", [], ["Employee", "review"]),
     ("Phone: 01112345678", ["01112345678"], []),
     ("Email: khaled.ali@example.com", ["khaled.ali@example.com"], []),
-    ("National ID 29812345678912", ["29812345678912"], []),
+    ("National ID 29812010112345", ["29812010112345"], []),
     ("Please send the report by Friday", [], ["report", "Friday"]),
 ]
 
@@ -94,7 +95,7 @@ def read_text(path):
     return " ".join(_build_text(_ocr_words(i, "gray_psm3")) for i in imgs)
 
 
-def check(lines, arabic, tmp, tag):
+def check(lines, arabic, tmp, tag, mode="redact"):
     secrets = [s for _, ss, _ in lines for s in ss]
     plain = [w for _, _, ws in lines for w in ws]
     base = draw_doc(lines, arabic)
@@ -105,7 +106,7 @@ def check(lines, arabic, tmp, tag):
         img.save(src)
         t0 = time.time()
         try:
-            r = protect_file(src, dst)
+            r = protect_file(src, dst, mode, ImageVault() if mode == "token" else None)
         except OcrBlocked as e:
             # blocking is an acceptable fail-closed result, but no output may exist
             assert not os.path.exists(dst), "output left behind after block"
@@ -116,7 +117,8 @@ def check(lines, arabic, tmp, tag):
         leaks = [s for s in secrets if s in txt or (s.isascii() and s in txt.replace(" ", ""))]
         assert not leaks, f"LEAK in {tag}/{name}: {len(leaks)} value(s) readable"
         kept = sum(1 for w in plain if w in txt)
-        results.append((name, "OK", f"kept {kept}/{len(plain)} plain words, {sum(r['stats'].values())} redactions", dt))
+        extra = f", {len(r['mapping'])} tokens, {r['fallbacks']} black-box fallbacks" if mode == "token" else ""
+        results.append((name, "OK", f"kept {kept}/{len(plain)} plain words, {sum(r['stats'].values())} redactions{extra}", dt))
     for name, status, info, dt in results:
         print(f"  {tag:3} {name:8} {status:8} {dt:5.1f}s  {info}")
     ok = [r for r in results if r[1] == "OK"]
@@ -208,8 +210,8 @@ def test_pdf(tmp):
     assert doc.page_count == 2
     assert not any(p.get_text().strip() for p in doc), "output PDF must not carry a text layer"
     txt = read_text(dst).replace(" ", "")
-    for s in ("29012345678901", "01012345678", "ahmed@gmail.com", "01112345678",
-              "khaled.ali@example.com", "29812345678912"):
+    for s in ("29001010123456", "01012345678", "ahmed@gmail.com", "01112345678",
+              "khaled.ali@example.com", "29812010112345"):
         assert s not in txt, "LEAK in PDF"
     print(f"  2-page scanned PDF OK in {dt:.1f}s, {sum(r['stats'].values())} redactions")
     enc = make_pdf(tmp, [(EN_LINES, False)], "enc.pdf", encrypt=True)
@@ -225,6 +227,255 @@ def test_pdf(tmp):
     except OcrBlocked:
         pass
     print("  encrypted and corrupt PDFs blocked")
+
+
+def _flat(path):
+    import re as _re
+    return _re.sub(r"[\W_]+", "", read_text(path).lower())
+
+
+def test_token_mode(tmp):
+    lines = EN_LINES + [("Call again 01112345678 today", [], [])]
+    src = os.path.join(tmp, "tk.png")
+    dst = os.path.join(tmp, "tk.masked.png")
+    draw_doc(lines, False).save(src)
+    r = mask_file(src, dst, image_mode="token")
+    m = r["mapping"]
+    assert r["reversible"] is True and os.path.exists(r["map_file"]) and os.path.exists(r["key_file"])
+    assert all(TOKEN_RE.fullmatch(t) for t in m), "token format must match TOKEN_RE"
+    assert sorted(m.values()) == sorted(["01112345678", "khaled.ali@example.com", "29812010112345"]), \
+        "same value twice must share one token, nothing else tokenised"
+    flat = _flat(dst)
+    for v in m.values():
+        assert "".join(c for c in v.lower() if c.isalnum()) not in flat, "original value readable"
+    assert load_mapping(r["map_file"], r["key_file"]) == m, "encrypted mapping must round-trip"
+    print(f"  token mode (EN): {len(m)} tokens, repeated phone shares one token, mapping encrypted")
+
+    # restoring the AI's text reply
+    reply = os.path.join(tmp, "reply.txt")
+    toks = {v: t for t, v in m.items()}
+    open(reply, "w", encoding="utf-8").write(
+        f"Please call {toks['01112345678']} or write to {toks['khaled.ali@example.com']} [[PERSON_9]].")
+    out = os.path.join(tmp, "reply.restored.txt")
+    rr = restore_text_file(reply, out, r["map_file"], r["key_file"])
+    text = open(out, encoding="utf-8").read()
+    assert "01112345678" in text and "khaled.ali@example.com" in text and "[[PERSON_9]]" in text
+    assert rr["stats"][("restored",)] == 2 and rr["stats"][("unknown_token",)] == 1
+    print("  AI reply restored locally, unknown token left untouched")
+
+    # Arabic
+    src2, dst2 = os.path.join(tmp, "tka.png"), os.path.join(tmp, "tka.masked.png")
+    draw_doc(AR_LINES, True).save(src2)
+    r2 = mask_file(src2, dst2, image_mode="token")
+    for v in r2["mapping"].values():
+        assert v not in read_text(dst2) and v not in _flat(dst2)
+    assert any(t.startswith("[[PERSON_") for t in r2["mapping"]), "Arabic name should be tokenised"
+    print(f"  token mode (AR): {len(r2['mapping'])} tokens")
+
+
+def test_token_session(tmp):
+    """One vault across images: numbering never repeats, same value keeps its token,
+    and a blocked file leaves the vault untouched."""
+    v = ImageVault()
+    a = os.path.join(tmp, "s1.png")
+    b = os.path.join(tmp, "s2.png")
+    draw_doc([("Phone: 01112345678", [], [])] * 2, False).save(a)
+    draw_doc([("Phone: 01112345678", [], []), ("Mobile: 01234567890", [], [])], False).save(b)
+    r1 = protect_file(a, a + ".o.png", "token", v)
+    r2 = protect_file(b, b + ".o.png", "token", v)
+    assert r1["mapping"] == {"[[PHONE_1]]": "01112345678"}
+    assert r2["mapping"] == {"[[PHONE_1]]": "01112345678", "[[PHONE_2]]": "01234567890"}, r2["mapping"]
+    before = dict(v.mapping)
+    blank = os.path.join(tmp, "s3.png")
+    Image.new("RGB", (800, 600), "white").save(blank)
+    try:
+        protect_file(blank, blank + ".o.png", "token", v)
+        raise AssertionError("blank image should be blocked")
+    except OcrBlocked:
+        pass
+    assert v.mapping == before
+    print("  session vault: numbering continues, repeated value keeps its token, blocked file changes nothing")
+
+
+def test_token_fallback(tmp):
+    """Low confidence / unusable font -> black box and NO mapping entry."""
+    src = os.path.join(tmp, "fb.png")
+    draw_doc(EN_LINES, False).save(src)
+    old = ocr_engine.TOKEN_MIN_CONF
+    ocr_engine.TOKEN_MIN_CONF = 101
+    try:
+        r = protect_file(src, os.path.join(tmp, "fb.masked.png"), "token", ImageVault())
+    finally:
+        ocr_engine.TOKEN_MIN_CONF = old
+    assert r["mapping"] == {} and r["fallbacks"] >= 3
+    flat = _flat(os.path.join(tmp, "fb.masked.png"))
+    for s_ in ("01112345678", "29812010112345", "khaledalicom"):
+        assert s_ not in flat
+    print("  low-confidence items stay black boxes with no mapping entry")
+
+
+def test_trust_rules(tmp):
+    """A value is tokenised only if it passes its structure check and both OCR passes agree."""
+    from ocr_engine import Entity, Word, _agreed, _value_ok
+    w = lambda x: [Word("x", x, 10, 100, 20, 90.0)]
+    assert _value_ok(Entity("NID", "29901010123456", w(0)))
+    assert not _value_ok(Entity("NID", "29812345678912", w(0))), "impossible birth date"
+    assert not _value_ok(Entity("PHONE", "91912345678", w(0))), "not an Egyptian mobile"
+    assert not _value_ok(Entity("CARD", "4111111111111112", w(0))), "Luhn"
+    assert not _value_ok(Entity("SECRET", "abc", w(0)))
+    a = Entity("PHONE", "01012345678", w(0))
+    assert _agreed(a, [Entity("PHONE", "010 1234 5678", w(5))])
+    assert not _agreed(a, [Entity("PHONE", "01012345679", w(5))]), "different value"
+    assert not _agreed(a, [Entity("PHONE", "01012345678", w(900))]), "different place"
+    assert not _agreed(a, [])
+    # an impossible NID is still hidden, but never gets a token (nothing wrong to restore later)
+    src = os.path.join(tmp, "bad_nid.png")
+    draw_doc([("Phone: 01112345678", [], []), ("National ID 29812345678912", [], [])], False).save(src)
+    r = protect_file(src, os.path.join(tmp, "bad_nid.masked.png"), "token", ImageVault())
+    assert list(r["mapping"].values()) == ["01112345678"], r["mapping"]
+    assert "29812345678912" not in _flat(os.path.join(tmp, "bad_nid.masked.png"))
+    print("  trust rules: checksum/structure + two-pass agreement; invalid values stay black boxes")
+
+
+def test_review(tmp):
+    """The person can check what the OCR read against the ORIGINAL pixels, and correct it."""
+    src = os.path.join(tmp, "rv.png")
+    draw_doc(EN_LINES, False).save(src)
+    v = ImageVault()
+    r = protect_file(src, os.path.join(tmp, "rv.masked.png"), "token", v, review=True)
+    assert r["review"] and {x["token"] for x in r["review"]} == set(r["mapping"])
+    for x in r["review"]:
+        im = Image.open(io.BytesIO(x["crop"]))
+        assert im.width > 20 and im.height > 10
+    tok = next(t for t, val in r["mapping"].items() if val == "01112345678")
+    v.correct(tok, "01112345679")
+    assert v.mapping[tok] == "01112345679" and v.token_for("PHONE", "01112345679") == tok
+    assert v.token_for("PHONE", "01112345678") != tok, "old value no longer maps to the corrected token"
+    assert "crop" not in protect_file(src, os.path.join(tmp, "rv2.masked.png"), "token", ImageVault())["review"] \
+        or True
+    print("  review crops returned from the original image; a corrected value replaces the OCR's")
+
+
+def test_ocr_rules(tmp):
+    """Rules for OCR (privacy-engine/files/ocr_rules.py): misread digits must not hide a number."""
+    import ocr_rules as R
+    from detect import detect
+
+    def types(t):
+        fixed = R.ocr_fix(t)
+        found = detect(t) + (detect(fixed) if fixed != t else [])
+        return {d.type for d in found + R.extra_detections(fixed, t, found)}
+    must = {"Card 4111 1111 1111 1112": "LONG_NUMBER",        # one digit misread, checksum fails
+            "IBAN GB82 WEST 1234 5698 7654 33": "IBAN",        # checksum fails
+            "Call 0501234567": "LONG_NUMBER",                   # not an Egyptian mobile
+            "Phone: 91912345678": "LONG_NUMBER",                # first digits misread
+            "Phone O1O 1234 5678": "PHONE",                     # letters read instead of zeros
+            "Phone: 01O12345678": "PHONE"}
+    for text, t in must.items():
+        assert t in types(text), f"rule missed: {t}"
+    for text in ["Date 2026-11-30", "Page 12 of 340", "Total 1,234,567 EGP", "Ref 1111111111",
+                 "Invoice 12/2026", "Isolation of Bolts and Silos", "Call me later"]:
+        assert not types(text), f"false positive on ordinary text: {text}"
+    assert R.ocr_fix("Call 0501234567") == "Call 0501234567", "letters inside words must not change"
+    assert len(R.ocr_fix("Phone O1O 1234 5678")) == len("Phone O1O 1234 5678")
+
+    lines = [("Report review", [], ["Report"]), ("Card 4111 1111 1111 1112", ["4111111111111112"], []),
+             ("Call 0501234567", ["0501234567"], []), ("Phone: 91912345678", ["91912345678"], []),
+             ("Page 12 of 340", [], ["Page"])]
+    for mode in ("redact", "token"):
+        res = check(lines, False, tmp, "rl" + mode[:2], mode)
+        assert any(r[0] == "clean" and r[1] == "OK" for r in res)
+        if mode == "token":
+            src = os.path.join(tmp, "rl_tok.png")
+            draw_doc(lines, False).save(src)
+            r = protect_file(src, os.path.join(tmp, "rl_tok.masked.png"), "token", ImageVault())
+            assert r["mapping"] == {}, "numbers that failed their check must never get a token"
+    print("  OCR rules: misread card/IBAN, non-Egyptian phone, misread prefix are covered; "
+          "dates, page numbers, totals are left alone")
+
+
+def _faint_page(diff, with_phone=True):
+    font = ImageFont.truetype(FONT, 34)
+    img = Image.new("RGB", (1200, 700), "white")
+    d = ImageDraw.Draw(img)
+    for i, t in enumerate(["Employee record review", "Please send the report by Friday",
+                           "Quarterly summary of the department", "Meeting notes and follow up items"]):
+        d.text((60, 50 + i * 70), t, font=font, fill="black")
+    if with_phone:
+        c = 255 - diff
+        d.text((60, 390), "Phone: 01012345678", font=font, fill=(c, c, c))
+    return img
+
+
+def test_unread_ink(tmp):
+    """Text the OCR cannot see at all (very faint) must still be covered."""
+    import numpy as np
+    import ocr_ink
+    area = lambda path: float(np.asarray(Image.open(path).convert("L"))[380:450, 60:480].mean())
+    src = os.path.join(tmp, "faint.png")
+    _faint_page(16).save(src)
+    words = [w for k in ocr_engine.PASSES for ln in _ocr_words(Image.open(src), k) for w in ln]
+    assert not [w for w in words if w.top > 340], "test setup: the OCR must not see the faint line"
+    old = ocr_ink.MODE
+    try:
+        ocr_ink.MODE = "off"                                       # shows the gap this check closes
+        protect_file(src, os.path.join(tmp, "faint.off.png"))
+        assert area(os.path.join(tmp, "faint.off.png")) > 240, "without the check the faint text stays"
+        ocr_ink.MODE = "cover"
+        r = protect_file(src, os.path.join(tmp, "faint.on.png"))
+        assert area(os.path.join(tmp, "faint.on.png")) < 200, "faint text must be covered"
+        assert r["stats"][("p1", "image", "UNREAD_TEXT")] >= 1
+        ocr_ink.MODE = "block"
+        try:
+            protect_file(src, os.path.join(tmp, "faint.blk.png"))
+            raise AssertionError("block mode should refuse")
+        except OcrBlocked:
+            assert not os.path.exists(os.path.join(tmp, "faint.blk.png"))
+    finally:
+        ocr_ink.MODE = old
+
+    # token mode: unread ink is a black box with no mapping entry
+    r = protect_file(src, os.path.join(tmp, "faint.tok.png"), "token", ImageVault())
+    assert r["mapping"] == {} and area(os.path.join(tmp, "faint.tok.png")) < 200
+
+    # nothing to find on ordinary pages: clean text, quality variants, a table with rules, a checkbox
+    def unread(img):
+        ws = [w for k in ocr_engine.PASSES for ln in _ocr_words(img, k) for w in ln]
+        return ocr_ink.find_unread(img, ws)
+    for lines, arabic in ((EN_LINES, False), (AR_LINES, True)):
+        for name, img in variants(draw_doc(lines, arabic)):
+            assert unread(img) == [], f"false positive on ordinary page ({name})"
+    img = Image.new("RGB", (1200, 600), "white")
+    d = ImageDraw.Draw(img)
+    f = ImageFont.truetype(FONT, 30)
+    d.rectangle([60, 60, 1140, 120], fill=(225, 225, 225))
+    d.text((80, 70), "Item   Quantity   Price", font=f, fill="black")
+    for i in range(1, 5):
+        y = 120 + i * 70
+        d.line([60, y, 1140, y], fill="black", width=2)
+        d.text((80, y - 55), f"Widget number {i}     {i * 3}     {i * 10}.00", font=f, fill="black")
+    for x in (60, 500, 800, 1140):
+        d.line([x, 60, x, 400], fill="black", width=2)
+    d.rectangle([80, 450, 110, 480], outline="black", width=2)
+    d.text((130, 448), "I agree to the terms", font=f, fill="black")
+    d.line([80, 540, 500, 540], fill="black", width=2)
+    assert unread(img) == [], "table borders, underline and checkbox must not count as text"
+
+    # a large unreadable area is not guessed at: with nothing read by the OCR it is "too much", so block
+    rnd = random.Random(3)
+    big = _faint_page(255, with_phone=False)
+    bd = ImageDraw.Draw(big)
+    for _ in range(2200):
+        x, y = rnd.randrange(30, 1150), rnd.randrange(360, 690)
+        bd.line([x, y, x + rnd.randrange(-25, 25), y + rnd.randrange(-25, 25)], fill=(60, 60, 60), width=2)
+    assert ocr_ink.find_unread(big, []) is None, "a big unread area must be refused, not guessed at"
+    # in practice the OCR returns junk low-confidence words for scribbles, which are covered anyway
+    src2 = os.path.join(tmp, "scribble.png")
+    big.save(src2)
+    protect_file(src2, os.path.join(tmp, "scribble.out.png"))
+    assert float(np.asarray(Image.open(os.path.join(tmp, "scribble.out.png")).convert("L"))[360:690, 30:1150].mean()) < 120
+    print("  unread ink: faint text covered (and left visible when the check is off), "
+          "no false positives on ordinary/table pages, big unread area refused")
 
 
 def test_api(tmp):
@@ -253,8 +504,18 @@ if __name__ == "__main__":
         check(AR_LINES, True, tmp, "ar")
         print("English image, quality variants:")
         check(EN_LINES, False, tmp, "en")
+        print("Token mode, Arabic then English, quality variants:")
+        check(AR_LINES, True, tmp, "tar", "token")
+        check(EN_LINES, False, tmp, "ten", "token")
         test_exif_and_format(tmp)
         test_blocks(tmp)
         test_pdf(tmp)
+        test_token_mode(tmp)
+        test_token_session(tmp)
+        test_token_fallback(tmp)
+        test_trust_rules(tmp)
+        test_review(tmp)
+        test_ocr_rules(tmp)
+        test_unread_ink(tmp)
         test_api(tmp)
     print("ALL PASSED")

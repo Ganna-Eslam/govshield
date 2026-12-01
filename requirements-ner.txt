@@ -1,0 +1,5 @@
+# Optional: Arabic/English name detection (NER). Large download.
+# Install the CPU build of torch first:
+#   pip install torch --index-url https://download.pytorch.org/whl/cpu
+-r requirements.txt
+transformers

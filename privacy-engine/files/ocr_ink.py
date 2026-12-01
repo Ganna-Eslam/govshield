@@ -1,0 +1,96 @@
+"""
+Unread ink: places on an image that look like text but that the OCR did not read.
+
+Why: if Tesseract cannot see a piece of text (very low contrast, a strange font, handwriting,
+a stamp), it returns no word for it, so nothing is detected and nothing is covered. This module
+looks at the pixels themselves, ignores everything the OCR did read, and reports what is left.
+The caller covers those places with black boxes (fail-closed).
+
+How:
+  1. Local contrast = max - min of the 3x3 neighbourhood (edges of strokes). Text strokes stand out
+     even when the difference to the background is only a few grey levels.
+  2. Page-long straight lines (table borders, frames) are dropped; every word box the OCR
+     returned (both passes) is erased from the picture.
+  3. What remains is grouped into text-line bands (rows) and then into segments (columns).
+     Tiny or sparse bits (dots, noise, bullets, checkboxes) are ignored.
+  4. If the unread part is a large share of the page it is not guessed at: the file is blocked.
+
+Settings: GOVSHIELD_OCR_UNREAD = cover (default) | block | off
+          GOVSHIELD_OCR_UNREAD_CONTRAST (6)   grey levels of local contrast that count as ink
+          GOVSHIELD_OCR_UNREAD_MAX_AREA (0.25) share of the page; above it the file is blocked
+"""
+import os
+
+from PIL import ImageFilter
+
+MODE = os.environ.get("GOVSHIELD_OCR_UNREAD", "cover")
+CONTRAST = int(os.environ.get("GOVSHIELD_OCR_UNREAD_CONTRAST", "6"))
+MAX_AREA = float(os.environ.get("GOVSHIELD_OCR_UNREAD_MAX_AREA", "0.25"))
+
+
+def _runs(mask, gap):
+    import numpy as np
+    idx = np.flatnonzero(mask)
+    if idx.size == 0:
+        return []
+    out, start, prev = [], int(idx[0]), int(idx[0])
+    for i in idx[1:]:
+        i = int(i)
+        if i - prev > gap:
+            out.append((start, prev))
+            start = i
+        prev = i
+    out.append((start, prev))
+    return out
+
+
+def find_unread(img, boxes):
+    """-> list of (left, top, width, height) in the image's own pixels.
+    `boxes` are Word-like objects (left, top, width, height) the OCR did read."""
+    if MODE == "off":
+        return []
+    import numpy as np
+    g = img.convert("L")
+    scale = min(1.0, 2000.0 / max(g.size))
+    if scale < 1.0:
+        g = g.resize((max(1, int(g.width * scale)), max(1, int(g.height * scale))))
+    sm = g.filter(ImageFilter.MedianFilter(3))
+    # morphological gradient (max - min of the 3x3 neighbourhood): marks stroke edges only, with no
+    # halo around thin lines, so rules and underlines stay thin and are not mistaken for text
+    mx = np.asarray(sm.filter(ImageFilter.MaxFilter(3)), dtype=np.int16)
+    mn = np.asarray(sm.filter(ImageFilter.MinFilter(3)), dtype=np.int16)
+    ink = (mx - mn) >= CONTRAST
+    H, W = ink.shape
+
+    ink[:, ink.mean(axis=0) > 0.5] = False        # page-long vertical lines
+    ink[ink.mean(axis=1) > 0.5, :] = False        # page-long horizontal lines
+
+    for w in boxes:                               # what the OCR read is explained
+        pad = max(4, int(0.35 * w.height * scale))
+        x0 = max(0, int(w.left * scale) - pad)
+        y0 = max(0, int(w.top * scale) - pad)
+        x1 = min(W, int((w.left + w.width) * scale) + pad)
+        y1 = min(H, int((w.top + w.height) * scale) + pad)
+        ink[y0:y1, x0:x1] = False
+
+    regions, area = [], 0
+    rows = ink.sum(axis=1) >= max(3, int(0.003 * W))
+    for r0, r1 in _runs(rows, 3):
+        h = r1 - r0 + 1
+        if h < 6:
+            continue                              # rules, underlines, dots
+        sub = ink[r0:r1 + 1]
+        cols = sub.sum(axis=0) >= 1
+        for c0, c1 in _runs(cols, max(10, int(1.5 * h))):
+            w_ = c1 - c0 + 1
+            if w_ < max(2 * h, 12):
+                continue                          # too narrow to be a word: bullets, checkboxes
+            if sub[:, c0:c1 + 1].sum() < 0.02 * h * w_:
+                continue                          # too sparse: noise
+            regions.append((int(c0 / scale), int(r0 / scale), int(w_ / scale) + 1, int(h / scale) + 1))
+            area += w_ * h
+    if regions and MODE == "block":
+        return regions
+    if area > MAX_AREA * W * H:
+        return None                               # too much to guess at: caller blocks
+    return regions

@@ -28,7 +28,7 @@ from base import Detection          # noqa: E402
 from detect import detect, norm_ar  # noqa: E402
 from validate import validate       # noqa: E402
 
-TOKEN_RE = re.compile(r"\[\[[A-Z]+_[0-9A-F]{8}\]\]")
+TOKEN_RE = re.compile(r"\[\[[A-Z]+_[0-9A-F]{1,8}\]\]")
 NULLISH = {"", "-", "--", "n/a", "na", "null", "none", "nan", "لا يوجد", "لايوجد"}
 _OCR_EXTS = {".png", ".jpg", ".jpeg", ".bmp", ".tif", ".tiff", ".pdf"}
 VALID_TYPES = {"PERSON", "NID", "PHONE", "EMAIL", "CARD", "IBAN",
@@ -471,11 +471,19 @@ def _verify_output(dst, mapping):
         if token:
             fail(token, "the output file")
 # ---------------------------------------------------------------- public API
-def mask_file(src, dst, map_file=None, key_file=None, header_row=1, overrides=None):
+def mask_file(src, dst, map_file=None, key_file=None, header_row=1, overrides=None,
+              image_mode="redact", image_vault=None):
     if os.path.splitext(src)[1].lower() in _OCR_EXTS:
-        # images / scanned PDFs: OCR + irreversible redaction, no mapping or key file
+        # images / scanned PDFs via OCR.
+        #   image_mode="redact": black boxes, irreversible, no mapping or key file
+        #   image_mode="token" : tokens on white boxes + encrypted mapping (restores the AI's text reply)
         from ocr_engine import protect_file
-        return protect_file(src, dst)
+        r = protect_file(src, dst, image_mode, image_vault)
+        if image_mode == "token":
+            r["map_file"] = map_file or dst + ".map.enc"
+            r["key_file"] = key_file or dst + ".key"
+            save_mapping(r["mapping"], r["map_file"], r["key_file"])
+        return r
     map_file = map_file or dst + ".map.enc"
     key_file = key_file or dst + ".key"
     overrides = {_hnorm(k): v.upper() for k, v in (overrides or {}).items()}
@@ -502,10 +510,29 @@ def mask_file(src, dst, map_file=None, key_file=None, header_row=1, overrides=No
 
 def unmask_file(src, dst, map_file=None, key_file=None, header_row=1):
     if os.path.splitext(src)[1].lower() in _OCR_EXTS:
-        raise ValueError("Images and scanned PDFs are masked irreversibly; there is nothing to restore")
+        raise ValueError("The image itself cannot be restored. To restore the AI's text reply, "
+                         "use restore_text_file() with the image's mapping and key")
     map_file = map_file or src + ".map.enc"
     key_file = key_file or src + ".key"
     mapping = load_mapping(map_file, key_file)
     stats = Counter()
     process_file(src, dst, _make_unmask_fn(mapping, stats), stats, header_row)
+    return {"output": dst, "stats": stats}
+
+
+def restore_text_file(src, dst, map_file, key_file):
+    """Put the original values back into a plain-text AI reply that contains tokens."""
+    mapping = load_mapping(map_file, key_file)
+    text = open(src, "r", encoding="utf-8").read()
+    stats = Counter()
+
+    def sub(m):
+        tok = m.group(0)
+        if tok in mapping:
+            stats[("restored",)] += 1
+            return mapping[tok]
+        stats[("unknown_token",)] += 1
+        return tok
+    with open(dst, "w", encoding="utf-8", newline="") as f:
+        f.write(TOKEN_RE.sub(sub, text))
     return {"output": dst, "stats": stats}
