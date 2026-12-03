@@ -1,0 +1,5 @@
+# Optional: local FastAPI service
+-r requirements.txt
+fastapi
+uvicorn
+pydantic
