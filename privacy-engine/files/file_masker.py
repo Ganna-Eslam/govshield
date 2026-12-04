@@ -1,15 +1,5 @@
 """
 File masking / de-masking for CSV and XLSX.
-
-Strategy (hybrid):
-  1. Column-aware: if the header looks like name / national id / phone / address /
-     password ... the WHOLE cell is replaced by a token (most reliable for tables).
-  2. Content-aware: for every other column, the cell text goes through the
-     existing detect() engine (+ an address recognizer) and only the sensitive
-     spans are replaced.
-  3. Fail-closed: if validation of a free-text cell fails, the whole cell is redacted.
-
-The token -> original mapping is saved ENCRYPTED (Fernet) in a separate file.
 """
 import csv
 import io
@@ -21,14 +11,17 @@ import sys
 from collections import Counter
 
 _base = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))  # privacy-engine/
-for _sub in ("detection", "masking", "validation"):
+for _sub in ("detection", "masking", "validation", "policy"):
     sys.path.insert(0, os.path.join(_base, _sub))
 
 from base import Detection          # noqa: E402
 from detect import detect, norm_ar  # noqa: E402
 from validate import validate       # noqa: E402
+from canonical import canonical     # noqa: E402
+from policy_engine import Action, default_policy  # noqa: E402
 
-TOKEN_RE = re.compile(r"\[\[[A-Z]+_[0-9A-F]{8}\]\]")
+# بيدعم أنواع فيها underscore (TAX_ID, CAR_PLATE...) وتوكنز قديمة (8 hex) وجديدة (12 hex)
+TOKEN_RE = re.compile(r"\[\[[A-Z][A-Z_]*_[0-9A-F]{8,64}\]\]")
 NULLISH = {"", "-", "--", "n/a", "na", "null", "none", "nan", "لا يوجد", "لايوجد"}
 VALID_TYPES = {"PERSON", "NID", "PHONE", "EMAIL", "CARD", "IBAN",
                "ADDRESS", "PASSWORD", "SKIP"}
@@ -136,23 +129,61 @@ def _resolve(dets, text):
 
 
 # ---------------------------------------------------------------- tokens
-class TokenVault:
-    """Same (type, value) -> same token inside one file. Mapping stays local."""
+class SecretBlocked(RuntimeError):
+    """الـPolicy قالت BLOCK (غالباً سر): الملف بيترفض. الرسالة فيها مكان بس، مفيهاش القيمة."""
 
-    def __init__(self):
+
+# أنواع الأعمدة -> نوع الـPolicy
+_COL_TO_POLICY = {"PASSWORD": "SECRET"}
+
+
+class TokenVault:
+    """Same (type, value) -> same token inside one file, بقرار الـPolicy.
+
+    TOKEN  : بيتخزن في mapping (بيتحفظ مشفّر) وبيرجع في unmask
+    REDACT : إزالة نهائية، مبتتخزنش ومبترجعش
+    KEEP   : القيمة زي ما هي (قيم ثابتة مسموحة بس)
+    BLOCK  : SecretBlocked والملف بيترفض
+    """
+
+    def __init__(self, policy=None):
+        self.policy = policy or default_policy()
         self.mapping = {}
         self._by_value = {}
+        self.removed = []      # [(type, original)] في الذاكرة بس، لفحص التسريب. مبتتحفظش أبداً.
 
-    def token_for(self, etype, value):
-        key = (etype, value)
+    def replace(self, etype, value, where="cell"):
+        ptype = _COL_TO_POLICY.get(etype, etype)
+        action, _ = self.policy.action_for(ptype, value)
+        if action is Action.BLOCK:
+            raise SecretBlocked(f"{ptype} found in {where}: file rejected")
+        if action is Action.KEEP:
+            return value
+        if action is Action.REDACT:
+            self.removed.append((ptype, value))
+            return "[[SECRET_REMOVED]]" if ptype == "SECRET" else f"[[REDACTED_{ptype}]]"
+        return self._token(ptype, value)
+
+    def token_for(self, etype, value):          # توافق مع الكود القديم
+        return self.replace(etype, value)
+
+    def _token(self, etype, value):
+        key = (etype, canonical(etype, value))
         if key not in self._by_value:
             while True:
-                tok = f"[[{etype}_{secrets.token_hex(4).upper()}]]"
+                tok = f"[[{etype}_{secrets.token_hex(6).upper()}]]"
                 if tok not in self.mapping:
                     break
             self._by_value[key] = tok
             self.mapping[tok] = value
         return self._by_value[key]
+
+    def check_map(self):
+        """كل القيم الأصلية (المتخزنة والمتشالة) لفحص التسريب في الملف الناتج."""
+        m = dict(self.mapping)
+        for i, (t, v) in enumerate(self.removed):
+            m[f"[[{t}_{i:08X}]]"] = v
+        return m
 
 
 # ---------------------------------------------------------------- cell logic
@@ -168,19 +199,21 @@ def _to_text(v):
     return None  # dates etc. are left untouched
 
 
-def mask_free_text(text, vault):
+def mask_free_text(text, vault, where="cell"):
     """Mask sensitive spans inside free text. Returns (new_text, [types])."""
     dets = _resolve(detect(text) + find_addresses(text), text)
     if not dets:
         return text, []
     local, out = {}, text
     for d in sorted(dets, key=lambda d: d.start, reverse=True):
-        tok = vault.token_for(d.type, d.value)
-        local[tok] = d.value
-        out = out[:d.start] + tok + out[d.end:]
+        rep_ = vault.replace(d.type, d.value, where)
+        if rep_ in vault.mapping:
+            local[rep_] = d.value
+        out = out[:d.start] + rep_ + out[d.end:]
     ok, _ = validate(out, local)
-    if not ok:  # fail-closed: redact the entire cell
-        return vault.token_for("REDACTED", text), ["REDACTED"]
+    if not ok:  # fail-closed: redact the entire cell (constant marker, nothing stored)
+        vault.removed.append(("CELL", text))
+        return "[[REDACTED_CELL]]", ["REDACTED"]
     return out, [d.type for d in dets]
 
 
@@ -189,10 +222,11 @@ def _make_mask_fn(vault, stats):
         text = _to_text(value)
         if text is None or text.strip().lower() in NULLISH or col_type == "SKIP":
             return value
+        where = f"{sheet}/{header}" if header else f"{sheet}"
         if col_type:
             stats[(sheet, header, col_type)] += 1
-            return vault.token_for(col_type, text)
-        new, types = mask_free_text(text, vault)
+            return vault.replace(col_type, text, where)
+        new, types = mask_free_text(text, vault, where)
         for t in types:
             stats[(sheet, header, t)] += 1
         return new if types else value
@@ -267,7 +301,6 @@ def _m(fn, label, text):
 
 
 def _mask_formula(fn, label, formula, sheet_map):
-    """بيحمي النصوص الثابتة (بين علامات تنصيص) جوه الفورمولا، ويحدّث أسماء الشيتات اللي اتغيّرت."""
     def repl(m):
         inner = m.group(1).replace('""', '"')
         out = _m(fn, label, inner)
@@ -279,8 +312,6 @@ def _mask_formula(fn, label, formula, sheet_map):
 
 
 def _rename_sensitive_sheets(wb, fn, stats):
-    """أسماء الشيتات مينفعش تحتوي [ ] فمفيش Tokens فيها: الاسم الحساس بيتبدل باسم محايد
-    (ومش بيرجع في unmask)."""
     mapping, used = {}, {w.title for w in wb.worksheets}
     for i, ws in enumerate(wb.worksheets, start=1):
         old = ws.title
@@ -308,7 +339,6 @@ def _mask_header_footer(ws, fn):
 
 
 def _scrub_workbook_properties(wb):
-    """يمسح بيانات الملف الوصفية (المؤلف، العنوان...) والخصائص المخصصة."""
     p = wb.properties
     for attr in ("creator", "lastModifiedBy", "title", "subject", "description",
                  "keywords", "category", "contentStatus"):
@@ -324,7 +354,6 @@ def _process_xlsx(src, dst, fn, header_row, overrides, stats):
     wb = load_workbook(src)
     sheet_map = _rename_sensitive_sheets(wb, fn, stats)
 
-    # Named ranges على مستوى الملف وعلى مستوى كل شيت
     scopes = [("(workbook)", wb.defined_names)]
     scopes += [(w.title, getattr(w, "defined_names", None)) for w in wb.worksheets]
     for label, names in scopes:
@@ -342,12 +371,10 @@ def _process_xlsx(src, dst, fn, header_row, overrides, stats):
             for cell in row:
                 if type(cell).__name__ == "MergedCell":
                     continue
-                # التعليقات: نفس معالجة الخلايا، واسم الكاتب بيتمسح
                 if cell.comment is not None:
                     old = cell.comment
                     cell.comment = Comment(_m(fn, ws.title, old.text) or "", "GOVSHIELD",
                                            height=old.height, width=old.width)
-                # الروابط (mailto: وغيره)
                 link = cell.hyperlink
                 if link is not None:
                     tip, disp = _m(fn, ws.title, link.tooltip), _m(fn, ws.title, link.display)
@@ -356,7 +383,6 @@ def _process_xlsx(src, dst, fn, header_row, overrides, stats):
                         cell.hyperlink.tooltip, cell.hyperlink.display = tip, disp
                     else:
                         link.tooltip, link.display = tip, disp
-                # الفورمولات: النصوص الثابتة جواها بتتحمي
                 if cell.data_type == "f":
                     if isinstance(cell.value, str):
                         new = _mask_formula(fn, ws.title, cell.value, sheet_map)
@@ -451,7 +477,7 @@ def _verify_output(dst, mapping):
         return
 
     def fail(token, part):
-        m = re.match(r"\[\[([A-Z]+)_", token)
+        m = re.match(r"\[\[([A-Z][A-Z_]*)_[0-9A-F]+\]\]", token)
         kind = m.group(1) if m else "sensitive"
         raise LeakDetected(f"masked output rejected: an original {kind} value was still found in {part}")
 
@@ -470,7 +496,7 @@ def _verify_output(dst, mapping):
         if token:
             fail(token, "the output file")
 # ---------------------------------------------------------------- public API
-def mask_file(src, dst, map_file=None, key_file=None, header_row=1, overrides=None):
+def mask_file(src, dst, map_file=None, key_file=None, header_row=1, overrides=None, policy=None):
     map_file = map_file or dst + ".map.enc"
     key_file = key_file or dst + ".key"
     overrides = {_hnorm(k): v.upper() for k, v in (overrides or {}).items()}
@@ -478,10 +504,10 @@ def mask_file(src, dst, map_file=None, key_file=None, header_row=1, overrides=No
     if bad:
         raise ValueError(f"Invalid type(s) {bad}. Valid: {sorted(VALID_TYPES)}")
 
-    vault, stats = TokenVault(), Counter()
+    vault, stats = TokenVault(policy), Counter()
     try:
         process_file(src, dst, _make_mask_fn(vault, stats), stats, header_row, overrides)
-        _verify_output(dst, vault.mapping)
+        _verify_output(dst, vault.check_map())
     except BaseException:
         # fail-closed: never leave a partial or unverified output; never delete the source
         if os.path.abspath(dst) != os.path.abspath(src) and os.path.exists(dst):

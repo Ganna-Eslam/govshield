@@ -3,7 +3,16 @@ import re
 
 from base import (Detection, Recognizer, RegexRecognizer,
                   egypt_nid_ok, luhn_ok, iban_ok)
+
+from normalize import normalize as normalize_text
+
+from merge import merge_detections
+
 from ner import NerRecognizer, AR_MODEL, EN_MODEL, LATIN_WORD
+
+from generic_detectors import GENERIC_RECOGNIZERS
+
+from egypt_detectors import EGYPT_RECOGNIZERS
 
 # تحويل الأرقام العربية للإنجليزية (نفس الطول، فالـpositions تفضل صح)
 AR_DIGITS = str.maketrans("٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹", "01234567890123456789")
@@ -106,15 +115,13 @@ class NameRecognizer(Recognizer):
 # ---------------- Registry ----------------
 REGISTRY: list[Recognizer] = [
     # core
-    RegexRecognizer("NID", r"(?<!\d)[23](?:" + SEP + r"\d){13}(?!\d)",
-                    pack="core", validator=egypt_nid_ok, confidence=0.9, invalid_confidence=0.7),
     RegexRecognizer("PHONE", r"(?<!\d)(?:\+?20" + SEP + r"|0)1[0125](?:" + SEP + r"\d){8}(?!\d)",
                     pack="core", confidence=0.95),
     RegexRecognizer("EMAIL", r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+", pack="core", confidence=0.99),
     NameRecognizer(),
     NerRecognizer(AR_MODEL, "ner-ar"),
     NerRecognizer(EN_MODEL, "ner-en", only_if=LATIN_WORD),
-    RegexRecognizer("SECRET", r"-----BEGIN [A-Z ]*PRIVATE KEY-----", pack="core", confidence=0.99),
+    # RegexRecognizer("SECRET", r"-----BEGIN [A-Z ]*PRIVATE KEY-----", pack="core", confidence=0.99),
     RegexRecognizer("SECRET", r"\bAKIA[0-9A-Z]{16}\b", pack="core", confidence=0.99),
     RegexRecognizer("SECRET", r"\bsk-[A-Za-z0-9_\-]{20,}", pack="core", confidence=0.95),
     RegexRecognizer("SECRET",
@@ -128,28 +135,23 @@ REGISTRY: list[Recognizer] = [
     # health / hr / gov: هنضيفهم بعد ما نحدد الأنواع
 ]
 
+REGISTRY.extend(GENERIC_RECOGNIZERS)
+REGISTRY.extend(EGYPT_RECOGNIZERS)
 
 def detect(text: str) -> list[Detection]:
-    norm = normalize(text)
+    nt = normalize_text(text)          # أرقام عربي->إنجليزي + حذف الحروف الخفية + خريطة offsets
     found = []
     for r in REGISTRY:
         if r.pack in ENABLED_PACKS:
-            found.extend(r.find(text, norm))
+            found.extend(r.find(nt.text, nt.text))
 
-    # دمج: المتداخل بيتدمج لو نفس النوع، والأسماء الملتصقة بتتدمج لاسم واحد.
-    # لو النوع مختلف الأطول والأعلى ثقة بيكسب.
-    found.sort(key=lambda d: (d.start, -(d.end - d.start), -d.confidence))
-    result = []
+    # رجّعي كل كشف لمكانه في النص الأصلي (عشان mask.py يمسح الصح)
+    mapped = []
     for d in found:
-        if result:
-            last = result[-1]
-            same = d.type == last.type
-            touching = same and d.type == "PERSON" and d.start == last.end
-            if d.start < last.end or touching:
-                if same and d.end > last.end:
-                    last.end = d.end
-                    last.value = text[last.start:last.end]
-                    last.confidence = max(last.confidence, d.confidence)
-                continue
-        result.append(d)
-    return result
+        if d.end <= d.start:
+            continue
+        s, e = nt.to_original_span(d.start, d.end)
+        d.start, d.end, d.value = s, e, text[s:e]
+        mapped.append(d)
+
+    return merge_detections(mapped, text)

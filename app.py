@@ -7,7 +7,6 @@ Run from the project root:
 import html
 import io
 import os
-import re
 import sys
 import tempfile
 from pathlib import Path
@@ -19,18 +18,19 @@ import streamlit as st
 ROOT = Path(__file__).resolve().parent
 for _p in (ROOT / "privacy-engine", ROOT / "privacy-engine" / "detection",
            ROOT / "privacy-engine" / "masking", ROOT / "privacy-engine" / "validation",
-           ROOT / "privacy-engine" / "files"):
+           ROOT / "privacy-engine" / "files", ROOT / "privacy-engine" / "policy",
+           ROOT / "privacy-engine" / "vault"):
     if str(_p) not in sys.path:
         sys.path.insert(0, str(_p))
 
 import detect as detect_mod            # noqa: E402
-from detect import detect              # noqa: E402
+import names as names_mod              # noqa: E402
 from ner import NerRecognizer          # noqa: E402
-from mask import mask, restore         # noqa: E402
-from validate import validate          # noqa: E402
+from policy_engine import Policy       # noqa: E402
+from session_vault import TOKEN_RE     # noqa: E402
+import pipeline                        # noqa: E402
 import file_masker                     # noqa: E402
 
-TOKEN_RE = re.compile(r"\[\[[A-Z]+_[0-9A-F]+\]\]")
 OVERRIDE_OPTIONS = ["AUTO", "SKIP", "PERSON", "NID", "PHONE", "EMAIL",
                     "ADDRESS", "PASSWORD", "CARD", "IBAN"]
 COLORS = {"PERSON": "#ffd54f", "NID": "#ff8a80", "PHONE": "#80d8ff", "EMAIL": "#b9f6ca",
@@ -38,6 +38,8 @@ COLORS = {"PERSON": "#ffd54f", "NID": "#ff8a80", "PHONE": "#80d8ff", "EMAIL": "#
 MIME = {".csv": "text/csv",
         ".xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"}
 PLACEHOLDER = "— choose an example —"
+SECRET_MODES = {"Block (default)": "BLOCK", "Remove permanently": "REDACT"}
+ALL_PACKS = ["core", "finance", "hr", "gov", "health"]
 SAMPLES = [
     "حلل شكوى أحمد محمد، رقمه القومي 29012345678901، وتليفونه 01012345678",
     "كلمني على +201112345678 أو ahmed@gmail.com",
@@ -67,40 +69,30 @@ def apply_engine_settings(use_ner, strict_names, packs):
             if not hasattr(r, "_orig_model"):
                 r._orig_model = r.model_name
             r.model_name = r._orig_model if use_ner else "none"
+    names_mod.STRICT_NAMES = strict_names
     detect_mod.STRICT_NAMES = strict_names
     detect_mod.ENABLED_PACKS = set(packs) | {"core"}
 
 
+def current_policy() -> Policy:
+    mode = SECRET_MODES.get(st.session_state.get("secret_mode"), "BLOCK")
+    return Policy.from_json({"types": {"SECRET": mode}})
+
+
+def ensure_session() -> str:
+    sid = st.session_state.get("session_id")
+    if not sid or not pipeline.session_alive(sid):
+        sid = pipeline.new_session()
+        st.session_state.session_id = sid
+    return sid
+
+
 def run_pipeline(text, with_address=True):
-    """
-    Step-by-step version of pipeline.protect() so every stage can be shown in the GUI.
-    Same rules: secrets are blocked, any failure is fail-closed.
-    """
-    steps, dets = [], []
-    try:
-        dets = detect(text)
-        if with_address:
-            dets = file_masker._resolve(dets + file_masker.find_addresses(text), text)
-        steps.append(("1. Detect", True, f"{len(dets)} sensitive item(s) found"))
-
-        if any(d.type == "SECRET" for d in dets):
-            steps.append(("2. Policy check", False, "Secret detected -> blocked (never tokenized)"))
-            return {"status": "blocked", "reason": "secret detected", "steps": steps, "dets": dets}
-        steps.append(("2. Policy check", True, "No secrets"))
-
-        safe, mapping = mask(text, dets)
-        steps.append(("3. Mask", True, f"{len(mapping)} unique token(s) created"))
-
-        ok, reason = validate(safe, mapping)
-        if not ok:
-            steps.append(("4. Validate", False, reason))
-            return {"status": "blocked", "reason": reason, "steps": steps, "dets": dets}
-        steps.append(("4. Validate", True, "Nothing sensitive left in the output"))
-        return {"status": "protected", "safe_text": safe, "mapping": mapping,
-                "steps": steps, "dets": dets}
-    except Exception as e:  # fail-closed
-        steps.append(("Error", False, str(e)))
-        return {"status": "blocked", "reason": f"error: {e}", "steps": steps, "dets": dets}
+    """Same engine as pipeline.protect(): policy + encrypted in-memory vault, fail-closed."""
+    return pipeline.protect_verbose(
+        text, session_id=ensure_session(), policy=current_policy(),
+        extra_detectors=[file_masker.find_addresses] if with_address else [],
+        adjust=file_masker._trim_addresses)
 
 
 def highlight(text, dets):
@@ -147,12 +139,12 @@ def same_content(a: dict, b: dict) -> bool:
                .equals(b[k].astype(str).reset_index(drop=True)) for k in a)
 
 
-def mask_bytes(data: bytes, ext: str, header_row: int, overrides: dict) -> dict:
+def mask_bytes(data: bytes, ext: str, header_row: int, overrides: dict, policy=None) -> dict:
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
         src, dst = os.path.join(tmp, "input" + ext), os.path.join(tmp, "masked" + ext)
         with open(src, "wb") as f:
             f.write(data)
-        r = file_masker.mask_file(src, dst, header_row=header_row, overrides=overrides)
+        r = file_masker.mask_file(src, dst, header_row=header_row, overrides=overrides, policy=policy)
         read = lambda p: open(p, "rb").read()  # noqa: E731
         return {"masked": read(dst), "map": read(r["map_file"]), "key": read(r["key_file"]),
                 "stats": r["stats"], "tokens": r["unique_tokens"]}
@@ -237,15 +229,16 @@ def _mask_text():
     res["original"] = text
     st.session_state.text_result = res
     if res["status"] == "protected":
-        st.session_state.mapping.update(res["mapping"])
         # Simulated AI reply that still contains the tokens
         st.session_state.ai_reply = "Summary from the AI:\n" + res["safe_text"]
 
 
 def _clear_session():
-    for k in ("mapping", "text_result", "text_restored", "ai_reply", "file_result", "file_restored"):
+    sid = st.session_state.pop("session_id", None)
+    if sid:
+        pipeline.close_session(sid)
+    for k in ("text_result", "text_restored", "ai_reply", "file_result", "file_restored"):
         st.session_state.pop(k, None)
-    st.session_state.mapping = {}
 
 
 # ================================================================== UI: text tab
@@ -279,33 +272,35 @@ def tab_text():
 
         if res["dets"]:
             show_vals = st.checkbox("Show original values in the table (local screen only)", value=True)
+            actions = {(d["start"], d["end"]): d["action"] for d in res.get("decisions", [])}
             st.dataframe(pd.DataFrame([{
                 "Type": d.type, **({"Value": d.value} if show_vals else {}),
+                "Action": actions.get((d.start, d.end), "-"),
                 "Confidence": round(d.confidence, 2), "Source": d.source,
                 "Start": d.start, "End": d.end} for d in res["dets"]]))
 
     st.divider()
     st.markdown("#### 2) De-mask the AI response")
-    st.caption(f"Tokens kept in this session's memory: {len(st.session_state.mapping)} "
-               "(RAM only, never sent anywhere).")
+    st.caption(f"Tokens kept in this session's encrypted memory: "
+               f"{pipeline.session_size(st.session_state.get('session_id'))} "
+               "(RAM only, expire automatically, never sent anywhere; secrets are never stored).")
     st.text_area("AI response that contains tokens (edit freely to simulate a real reply)",
                  key="ai_reply", height=130)
     if st.button("De-mask response"):
         reply = st.session_state.ai_reply
-        mapping = st.session_state.mapping
-        found = TOKEN_RE.findall(reply)
-        st.session_state.text_restored = {
-            "text": restore(reply, mapping),
-            "known": sorted({t for t in found if t in mapping}),
-            "unknown": sorted({t for t in found if t not in mapping}),
-        }
+        try:
+            text, known, unknown = pipeline.restore_report(reply, ensure_session())
+            st.session_state.text_restored = {"text": text, "known": known, "unknown": unknown}
+        except KeyError:
+            st.session_state.text_restored = None
+            st.error("This session was closed or expired: nothing to restore.")
     r = st.session_state.get("text_restored")
     if r:
         st.markdown("**Restored text**")
         st.markdown(plain_box(r["text"]), unsafe_allow_html=True)
         st.caption(f"Tokens restored: {len(r['known'])}")
         if r["unknown"]:
-            st.warning(f"{len(r['unknown'])} token(s) not found in this session's mapping "
+            st.warning(f"{len(r['unknown'])} token(s) not found in this session's vault "
                        "(left as-is): " + ", ".join(r["unknown"]))
 
 
@@ -316,6 +311,8 @@ def tab_file():
         a, b = st.columns(2)
         a.download_button("sample people.csv", sample_csv_bytes(), "people.csv", "text/csv")
         b.download_button("sample people.xlsx", sample_xlsx_bytes(), "people.xlsx", MIME[".xlsx"])
+        st.caption("The sample has a password column: with the default policy the file is "
+                   "**rejected**. Switch *Secrets* to \"Remove permanently\" in the sidebar to see it masked.")
 
     up = st.file_uploader("Upload a CSV or Excel file", type=["csv", "xlsx"], key="file_upload")
     if up is None:
@@ -364,13 +361,17 @@ def tab_file():
     if st.button("1) Mask file", type="primary"):
         with st.spinner("Masking... (the first run with NER loads the models)"):
             try:
-                res = mask_bytes(data, ext, header_row, overrides)
+                res = mask_bytes(data, ext, header_row, overrides, current_policy())
                 res.update(ext=ext, stem=stem, original=orig, header_row=header_row)
                 st.session_state.file_result = res
                 st.session_state.pop("file_restored", None)
+            except file_masker.SecretBlocked as e:
+                st.session_state.pop("file_result", None)
+                st.error(f"FILE REJECTED by policy: {e}. Nothing was written. "
+                         "Remove the secret from the file, or set Secrets to \"Remove permanently\".")
             except Exception as e:
                 st.session_state.pop("file_result", None)
-                st.error(f"Masking failed: {e}")
+                st.error(f"Masking failed: {type(e).__name__}: {e}")
 
     res = st.session_state.get("file_result")
     if res:
@@ -425,7 +426,7 @@ def tab_file():
                 st.session_state.file_restored = out
             except Exception as e:
                 st.session_state.pop("file_restored", None)
-                st.error(f"De-masking failed: {e}")
+                st.error(f"De-masking failed: {type(e).__name__}: {e}")
 
     out = st.session_state.get("file_restored")
     if out:
@@ -438,7 +439,8 @@ def tab_file():
             if same_content(res["original"], out["sheets"]):
                 st.success("Round-trip check passed: the restored file is identical to the original.")
             else:
-                st.error("Round-trip check FAILED: the restored file differs from the original.")
+                st.info("Restored file differs from the original. Expected when the policy removed values "
+                        "permanently (cards, secrets) or when the same value was written in different formats.")
         st.download_button("Restored file", out["restored"], f"{stem}.restored{out['ext']}", MIME[out["ext"]])
 
 
@@ -447,26 +449,29 @@ def tab_about():
     st.markdown("""
 ### How the pipeline works
 ```
-Input -> 1) Detect -> 2) Policy check -> 3) Mask -> 4) Validate -> safe output -> (AI) -> De-mask
+Input -> 1) Detect -> 2) Policy -> 3) Mask (vault) -> 4) Validate -> safe output -> (AI) -> De-mask
 ```
-1. **Detect**: regex + validators (NID date check, Luhn, IBAN mod-97), name dictionary, optional NER models.
-2. **Policy check**: in text mode a detected *secret* (password, API key...) blocks the whole text.
-3. **Mask**: every sensitive value becomes a random token such as `[[PHONE_A1B2C3D4]]`.
+1. **Detect**: text normalisation (Arabic digits, zero-width characters), regex + validators (NID, Luhn, IBAN),
+   Egyptian IDs, hr / gov / health packs, name dictionary (ambiguous words need context), optional pinned NER models.
+2. **Policy**: each type gets `TOKEN` (reversible), `REDACT` (removed for good), `KEEP` (fixed public values only)
+   or `BLOCK`. **Secrets** (passwords, keys, tokens) are blocked by default, or removed permanently:
+   they are never stored and never restored. Decisions are logged without values.
+3. **Mask**: tokens such as `[[PHONE_A1B2C3D4E5F6]]` come from an AES-GCM vault that lives in memory only,
+   expires on its own, and gives the same value the same token inside a session.
 4. **Validate**: fail-closed re-check. Any problem blocks the output.
-5. **De-mask**: tokens in the AI reply are replaced by the original values using a mapping that never leaves your machine.
+5. **De-mask**: tokens in the AI reply are restored from the vault, which never leaves your machine.
 
 ### Files
-* Column-aware: headers like `الاسم`, `الرقم القومي`, `العنوان`, `كلمة المرور` mask the whole cell.
-* Content-aware: other columns are scanned cell by cell.
+* Column-aware: headers like `الاسم`, `الرقم القومي`, `العنوان` mask the whole cell.
+* Content-aware: other columns, comments, formulas, headers/footers are scanned.
+* A secret anywhere in the file **rejects the whole file** (no output, no mapping), unless the policy removes it permanently.
 * The mapping is saved **encrypted** (Fernet) in a separate file, with its own key file.
-* In file mode, password columns are tokenized (reversible) so they can be restored.
 """)
 
 
 # ================================================================== main
 def main():
     st.set_page_config(page_title="GOVSHIELD", page_icon="🛡️", layout="wide")
-    st.session_state.setdefault("mapping", {})
     st.session_state.setdefault("input_text", SAMPLES[0])
     st.session_state.setdefault("ai_reply", "")
 
@@ -475,11 +480,15 @@ def main():
         st.caption("Local privacy gateway - masking & de-masking")
         st.markdown("**Engine settings**")
         use_ner = st.checkbox("Use NER models (slower, better names)", value=False,
-                              help="Loads CAMeLBERT / dslim BERT from HuggingFace on first use.")
+                              help="Loads the pinned CAMeLBERT / dslim BERT models from the local cache (offline).")
         strict = st.checkbox("Strict names", value=True,
-                             help="Mask any known first name even when it appears alone.")
-        packs = st.multiselect("Packs", ["core", "finance"], default=["core", "finance"])
+                             help="Mask any known first name even when it appears alone "
+                                  "(ambiguous words like نور / حسن still need context).")
+        packs = st.multiselect("Packs", ALL_PACKS, default=ALL_PACKS)
         st.checkbox("Detect addresses (text mode)", value=True, key="with_address")
+        st.selectbox("Secrets", list(SECRET_MODES), key="secret_mode",
+                     help="Block = refuse the text/file. Remove permanently = delete the secret, "
+                          "never store it, never restore it.")
         apply_engine_settings(use_ner, strict, packs)
         st.divider()
         st.button("Clear session", on_click=_clear_session)
