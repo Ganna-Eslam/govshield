@@ -176,9 +176,9 @@
         0.9791037501849418,
         1.0
       ],
-      "detected": 195,
-      "precision": 0.9230769230769231,
-      "f1": 0.9600000000000001,
+      "detected": 180,
+      "precision": 1.0,
+      "f1": 1.0,
       "type_accuracy": 1.0,
       "low_n": false
     },
@@ -258,13 +258,13 @@
   "negatives": 100,
   "negatives_with_fp": 0,
   "micro_recall": 1.0,
-  "micro_precision": 0.9779411764705882,
+  "micro_precision": 1.0,
   "latency": {
     "n": 500,
-    "mean_ms": 89.11465839993616,
-    "median_ms": 52.77954999837675,
-    "p95_ms": 142.51789999980247,
-    "max_ms": 2892.373199996655
+    "mean_ms": 76.03266939983587,
+    "median_ms": 50.17450000013923,
+    "p95_ms": 137.74649999686517,
+    "max_ms": 1311.2167999934172
   },
   "table": {
     "rows": 60,
@@ -272,6 +272,6 @@
     "leaked_values": 0,
     "roundtrip_identical": true,
     "tokens": 270,
-    "mask_seconds": 11.551948799999082
+    "mask_seconds": 43.406354199993075
   }
 }

@@ -8,6 +8,8 @@ from base import Detection, Recognizer
 AR_MODEL = os.environ.get("GOVSHIELD_NER_MODEL", "CAMeL-Lab/bert-base-arabic-camelbert-da-ner")
 EN_MODEL = os.environ.get("GOVSHIELD_NER_MODEL_EN", "dslim/bert-base-NER")
 MIN_SCORE = float(os.environ.get("GOVSHIELD_NER_MIN_SCORE", "0.0"))
+# أقل طول (بالحروف) لاسم يطلع من الموديل. الموديل العربي أحياناً بيرجّع حرف واحد من وسط كلمة ("س" من "السيرفر")
+MIN_CHARS = int(os.environ.get("GOVSHIELD_NER_MIN_CHARS", "2"))
 CHUNK = 400  # حروف. الموديل بياخد 512 token بالكتير
 
 # الموديل الإنجليزي بيشتغل بس لما النص فيه كلمات لاتينية
@@ -57,56 +59,30 @@ _pipes = {}
 
 
 def _get_pipe(model_name):
-    rev = pinned_revision(model_name)
+    rev = pinned_revision(model_name)          # يرمي ModelPinError لو مش مثبّت صح
     key = (model_name, rev)
-
     if key not in _pipes:
         offline = _offline()
-
         if offline:
+            # لازم قبل أول import لـ transformers
             os.environ["HF_HUB_OFFLINE"] = "1"
             os.environ["TRANSFORMERS_OFFLINE"] = "1"
+        from transformers import (AutoConfig, AutoModelForTokenClassification,
+                                  AutoTokenizer, pipeline)
 
-        from transformers import (
-            AutoConfig,
-            AutoTokenizer,
-            AutoModelForTokenClassification,
-            pipeline,
-        )
+        # الـconfig والـtokenizer والـmodel بيتحمّلوا كلهم من نفس الـSHA. local_files_only بيتحدد هنا بس
+        # (مش في pipeline() ولا model_kwargs: ده اللي كان بيسبب "multiple values for local_files_only").
+        common = dict(revision=rev, local_files_only=offline, trust_remote_code=False)
+        config = AutoConfig.from_pretrained(model_name, **common)
 
-        # Load config from the pinned revision
-        config = AutoConfig.from_pretrained(
-            model_name,
-            revision=rev,
-            local_files_only=offline,
-            trust_remote_code=False,
-        )
+        # تأكيد إضافي: الملفات اللي اتحمّلت فعلاً من الـcommit المثبّت (لو النسخة بتعرّف الـhash)
+        got = getattr(config, "_commit_hash", None)
+        if got and got != rev:
+            raise ModelPinError(f"{model_name!r}: loaded commit does not match the pinned SHA")
 
-        # Load tokenizer from the same pinned revision
-        tokenizer = AutoTokenizer.from_pretrained(
-            model_name,
-            revision=rev,
-            local_files_only=offline,
-            trust_remote_code=False,
-        )
-
-        # Load model from the same pinned revision
-        model = AutoModelForTokenClassification.from_pretrained(
-            model_name,
-            revision=rev,
-            config=config,
-            local_files_only=offline,
-            trust_remote_code=False,
-        )
-
-        # Create pipeline using already-loaded components
-        _pipes[key] = pipeline(
-            "ner",
-            model=model,
-            tokenizer=tokenizer,
-            aggregation_strategy="simple",
-        )
-
+        tokenizer = AutoTokenizer.from_pretrained(model_name, **common)
+        model = AutoModelForTokenClassification.from_pretrained(model_name, config=config, **common)
+        _pipes[key] = pipeline("ner", model=model, tokenizer=tokenizer, aggregation_strategy="simple")
     return _pipes[key]
 
 
@@ -143,10 +119,13 @@ class NerRecognizer(Recognizer):
             if not piece.strip():
                 continue
             for ent in nlp(piece):
+                # الإنجليزي بيرجّع PER والعربي (CAMeL) بيرجّع PERS: startswith("PER") بيقبل الاتنين
                 if not ent["entity_group"].upper().startswith("PER"):
                     continue
                 if ent["score"] < MIN_SCORE:
                     continue
                 a, b = s + ent["start"], s + ent["end"]
+                if len(text[a:b].strip()) < MIN_CHARS:
+                    continue
                 out.append(Detection("PERSON", a, b, text[a:b], float(ent["score"]), self.source))
         return out
