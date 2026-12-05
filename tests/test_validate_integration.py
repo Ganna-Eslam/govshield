@@ -59,3 +59,18 @@ def test_keep_and_redact_values_pass_validate():
         assert r["status"] == "protected", (r.get("reason"), r["steps"])
         assert "Xy7pq92m" not in r["safe_text"] and "02 27951234" in r["safe_text"]
         pipeline.close_session(r["session_id"])
+
+
+def test_partial_overlap_leaks_are_closed_end_to_end():
+    """اسم ملزوق في إيميل، ورابط فيه إيميل: مفيش جزء منهم يفضل ظاهر، والاسترجاع بيرجّع النص الأصلي."""
+    cases = [
+        ("وصل محمد علي@gmail.com النهاردة", ["محمد", "gmail"]),
+        ("شوف https://portal.gov.eg/?user=ahmed@gmail.com&x=1 دلوقتي", ["portal.gov.eg", "ahmed", "x=1"]),
+    ]
+    for text, hidden in cases:
+        r = pipeline.protect_verbose(text)
+        assert r["status"] == "protected", (r.get("reason"), r["steps"])
+        for h in hidden:
+            assert h not in r["safe_text"], f"{h!r} still visible in {r['safe_text']!r}"
+        assert pipeline.restore_text(r["safe_text"], r["session_id"]) == text
+        pipeline.close_session(r["session_id"])
