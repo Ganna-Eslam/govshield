@@ -57,20 +57,56 @@ _pipes = {}
 
 
 def _get_pipe(model_name):
-    rev = pinned_revision(model_name)          # يرمي ModelPinError لو مش مثبّت صح
+    rev = pinned_revision(model_name)
     key = (model_name, rev)
+
     if key not in _pipes:
         offline = _offline()
+
         if offline:
-            # لازم قبل أول import لـ transformers
             os.environ["HF_HUB_OFFLINE"] = "1"
             os.environ["TRANSFORMERS_OFFLINE"] = "1"
-        from transformers import pipeline
-        kwargs = dict(model=model_name, revision=rev, aggregation_strategy="simple",
-                      trust_remote_code=False)
-        if offline:
-            kwargs["model_kwargs"] = {"local_files_only": True}
-        _pipes[key] = pipeline("ner", **kwargs)
+
+        from transformers import (
+            AutoConfig,
+            AutoTokenizer,
+            AutoModelForTokenClassification,
+            pipeline,
+        )
+
+        # Load config from the pinned revision
+        config = AutoConfig.from_pretrained(
+            model_name,
+            revision=rev,
+            local_files_only=offline,
+            trust_remote_code=False,
+        )
+
+        # Load tokenizer from the same pinned revision
+        tokenizer = AutoTokenizer.from_pretrained(
+            model_name,
+            revision=rev,
+            local_files_only=offline,
+            trust_remote_code=False,
+        )
+
+        # Load model from the same pinned revision
+        model = AutoModelForTokenClassification.from_pretrained(
+            model_name,
+            revision=rev,
+            config=config,
+            local_files_only=offline,
+            trust_remote_code=False,
+        )
+
+        # Create pipeline using already-loaded components
+        _pipes[key] = pipeline(
+            "ner",
+            model=model,
+            tokenizer=tokenizer,
+            aggregation_strategy="simple",
+        )
+
     return _pipes[key]
 
 

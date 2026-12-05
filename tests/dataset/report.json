@@ -1,0 +1,277 @@
+{
+  "rows": [
+    {
+      "type": "CARD",
+      "gold": 22,
+      "recall": 1.0,
+      "recall_ci": [
+        0.8513404742740388,
+        1.0
+      ],
+      "detected": 22,
+      "precision": 1.0,
+      "f1": 1.0,
+      "type_accuracy": 1.0,
+      "low_n": false
+    },
+    {
+      "type": "CAR_PLATE",
+      "gold": 12,
+      "recall": 1.0,
+      "recall_ci": [
+        0.7574992425007574,
+        1.0
+      ],
+      "detected": 12,
+      "precision": 1.0,
+      "f1": 1.0,
+      "type_accuracy": 1.0,
+      "low_n": true
+    },
+    {
+      "type": "CASE_NO",
+      "gold": 12,
+      "recall": 1.0,
+      "recall_ci": [
+        0.7574992425007574,
+        1.0
+      ],
+      "detected": 12,
+      "precision": 1.0,
+      "f1": 1.0,
+      "type_accuracy": 1.0,
+      "low_n": true
+    },
+    {
+      "type": "COMMERCIAL_REG",
+      "gold": 12,
+      "recall": 1.0,
+      "recall_ci": [
+        0.7574992425007574,
+        1.0
+      ],
+      "detected": 12,
+      "precision": 1.0,
+      "f1": 1.0,
+      "type_accuracy": 1.0,
+      "low_n": true
+    },
+    {
+      "type": "EMAIL",
+      "gold": 60,
+      "recall": 1.0,
+      "recall_ci": [
+        0.9398260695220669,
+        0.9999999999999999
+      ],
+      "detected": 60,
+      "precision": 1.0,
+      "f1": 1.0,
+      "type_accuracy": 1.0,
+      "low_n": false
+    },
+    {
+      "type": "EMPLOYEE_ID",
+      "gold": 9,
+      "recall": 1.0,
+      "recall_ci": [
+        0.7008472464490407,
+        1.0
+      ],
+      "detected": 9,
+      "precision": 1.0,
+      "f1": 1.0,
+      "type_accuracy": 1.0,
+      "low_n": true
+    },
+    {
+      "type": "IBAN",
+      "gold": 27,
+      "recall": 1.0,
+      "recall_ci": [
+        0.8754409628553641,
+        1.0
+      ],
+      "detected": 27,
+      "precision": 1.0,
+      "f1": 1.0,
+      "type_accuracy": 1.0,
+      "low_n": false
+    },
+    {
+      "type": "IP",
+      "gold": 12,
+      "recall": 1.0,
+      "recall_ci": [
+        0.7574992425007574,
+        1.0
+      ],
+      "detected": 12,
+      "precision": 1.0,
+      "f1": 1.0,
+      "type_accuracy": 1.0,
+      "low_n": true
+    },
+    {
+      "type": "LANDLINE",
+      "gold": 34,
+      "recall": 1.0,
+      "recall_ci": [
+        0.8984820937803899,
+        1.0
+      ],
+      "detected": 34,
+      "precision": 1.0,
+      "f1": 1.0,
+      "type_accuracy": 1.0,
+      "low_n": false
+    },
+    {
+      "type": "MRN",
+      "gold": 18,
+      "recall": 1.0,
+      "recall_ci": [
+        0.8241154494176252,
+        1.0
+      ],
+      "detected": 18,
+      "precision": 1.0,
+      "f1": 1.0,
+      "type_accuracy": 1.0,
+      "low_n": true
+    },
+    {
+      "type": "NID",
+      "gold": 40,
+      "recall": 1.0,
+      "recall_ci": [
+        0.9123754607496077,
+        1.0
+      ],
+      "detected": 40,
+      "precision": 1.0,
+      "f1": 1.0,
+      "type_accuracy": 1.0,
+      "low_n": false
+    },
+    {
+      "type": "PASSPORT",
+      "gold": 33,
+      "recall": 1.0,
+      "recall_ci": [
+        0.8957265699643882,
+        1.0
+      ],
+      "detected": 33,
+      "precision": 1.0,
+      "f1": 1.0,
+      "type_accuracy": 1.0,
+      "low_n": false
+    },
+    {
+      "type": "PERSON",
+      "gold": 180,
+      "recall": 1.0,
+      "recall_ci": [
+        0.9791037501849418,
+        1.0
+      ],
+      "detected": 195,
+      "precision": 0.9230769230769231,
+      "f1": 0.9600000000000001,
+      "type_accuracy": 1.0,
+      "low_n": false
+    },
+    {
+      "type": "PHONE",
+      "gold": 102,
+      "recall": 1.0,
+      "recall_ci": [
+        0.9637042523922542,
+        1.0
+      ],
+      "detected": 102,
+      "precision": 1.0,
+      "f1": 1.0,
+      "type_accuracy": 1.0,
+      "low_n": false
+    },
+    {
+      "type": "SALARY",
+      "gold": 6,
+      "recall": 1.0,
+      "recall_ci": [
+        0.6096569663469354,
+        0.9999999999999999
+      ],
+      "detected": 6,
+      "precision": 1.0,
+      "f1": 1.0,
+      "type_accuracy": 1.0,
+      "low_n": true
+    },
+    {
+      "type": "SECRET",
+      "gold": 34,
+      "recall": 1.0,
+      "recall_ci": [
+        0.8984820937803899,
+        1.0
+      ],
+      "detected": 34,
+      "precision": 1.0,
+      "f1": 1.0,
+      "type_accuracy": 1.0,
+      "low_n": false
+    },
+    {
+      "type": "TAX_ID",
+      "gold": 27,
+      "recall": 1.0,
+      "recall_ci": [
+        0.8754409628553641,
+        1.0
+      ],
+      "detected": 27,
+      "precision": 1.0,
+      "f1": 1.0,
+      "type_accuracy": 1.0,
+      "low_n": false
+    },
+    {
+      "type": "URL",
+      "gold": 25,
+      "recall": 1.0,
+      "recall_ci": [
+        0.8668035060468213,
+        1.0
+      ],
+      "detected": 25,
+      "precision": 1.0,
+      "f1": 1.0,
+      "type_accuracy": 1.0,
+      "low_n": false
+    }
+  ],
+  "sentences": 500,
+  "leaky": 0,
+  "negatives": 100,
+  "negatives_with_fp": 0,
+  "micro_recall": 1.0,
+  "micro_precision": 0.9779411764705882,
+  "latency": {
+    "n": 500,
+    "mean_ms": 89.11465839993616,
+    "median_ms": 52.77954999837675,
+    "p95_ms": 142.51789999980247,
+    "max_ms": 2892.373199996655
+  },
+  "table": {
+    "rows": 60,
+    "values_checked": 258,
+    "leaked_values": 0,
+    "roundtrip_identical": true,
+    "tokens": 270,
+    "mask_seconds": 11.551948799999082
+  }
+}

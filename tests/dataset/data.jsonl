@@ -1,360 +1,500 @@
-{"text": "بيانات العميل: لمياء عبدالعزيز - 30909112542059 - ahmed07@company.com.eg", "entities": [{"type": "PERSON", "start": 15, "end": 30}, {"type": "NID", "start": 33, "end": 47}, {"type": "EMAIL", "start": 50, "end": 72}]}
-{"text": "ابعت الرد على khaled42@yahoo.com وخلي آية عبدالعزيز إبراهيم يراجعه", "entities": [{"type": "EMAIL", "start": 14, "end": 32}, {"type": "PERSON", "start": 38, "end": 59}]}
-{"text": "الموظفة شروق حسن رقمها 010 3552 1570 وإيميلها mona1@company.com.eg", "entities": [{"type": "PERSON", "start": 8, "end": 16}, {"type": "PHONE", "start": 23, "end": 36}, {"type": "EMAIL", "start": 46, "end": 66}]}
-{"text": "الطقس النهاردة حلو ونور الشمس جميلة", "entities": []}
-{"text": "ابعت الرد على khaled@company.com.eg وخلي نور حسن يراجعه", "entities": [{"type": "EMAIL", "start": 14, "end": 35}, {"type": "PERSON", "start": 41, "end": 48}]}
-{"text": "الرقم القومي للمريض 30105061696856", "entities": [{"type": "NID", "start": 20, "end": 34}]}
-{"text": "المواطن يوسف السيد بيشتكي من تأخر الطلب، كلمه على 015 7976 4381", "entities": [{"type": "PERSON", "start": 8, "end": 18}, {"type": "PHONE", "start": 50, "end": 63}]}
-{"text": "Here is my config: AKIAILU2DWA5IMY96505", "entities": [{"type": "SECRET", "start": 19, "end": 39}]}
-{"text": "رقم الشحنة 123456789012 وصل المخزن", "entities": []}
-{"text": "جيهان سليمان وبهاء حسن حضروا الاجتماع", "entities": [{"type": "PERSON", "start": 0, "end": 12}, {"type": "PERSON", "start": 14, "end": 22}]}
-{"text": "Here is my config: password: bOMZpTktJa", "entities": [{"type": "SECRET", "start": 19, "end": 39}]}
-{"text": "حسابي البنكي EG79 5523 1243 2921 2779 9799 5527 1 ومحتاج أراجع الحركات", "entities": [{"type": "IBAN", "start": 13, "end": 49}]}
-{"text": "تم التحويل على البطاقة 4828258673622664 النهاردة", "entities": [{"type": "CARD", "start": 23, "end": 39}]}
-{"text": "تم التحويل على البطاقة 5201533688444310 النهاردة", "entities": [{"type": "CARD", "start": 23, "end": 39}]}
-{"text": "شروق إبراهيم ولمياء إبراهيم حضروا الاجتماع", "entities": [{"type": "PERSON", "start": 0, "end": 12}, {"type": "PERSON", "start": 14, "end": 27}]}
-{"text": "كلمني على 01011024819 لو في أي حاجة", "entities": [{"type": "PHONE", "start": 10, "end": 21}]}
-{"text": "اسمه عمر إبراهيم سليمان وساكن في القاهرة", "entities": [{"type": "PERSON", "start": 5, "end": 23}]}
-{"text": "الإعداد اللي عندي هو sk-u7W7eaDNKgeInGqi7w4e4pxskC1ITtNZ وعايز أدخل", "entities": [{"type": "SECRET", "start": 21, "end": 56}]}
-{"text": "ابعت الرد على omar.hassan@gmail.com وخلي أحمد عبدالله يراجعه", "entities": [{"type": "EMAIL", "start": 14, "end": 35}, {"type": "PERSON", "start": 41, "end": 53}]}
-{"text": "تم التحويل على البطاقة 5949-5888-7947-0554 النهاردة", "entities": [{"type": "CARD", "start": 23, "end": 42}]}
-{"text": "Please summarize the complaint from Sara Ibrahim, phone 011 4004 9915", "entities": [{"type": "PERSON", "start": 36, "end": 48}, {"type": "PHONE", "start": 56, "end": 69}]}
-{"text": "الموظفة منى عبدالعزيز رقمها 015 4679 9702 وإيميلها sara_ali9@outlook.com", "entities": [{"type": "PERSON", "start": 8, "end": 21}, {"type": "PHONE", "start": 28, "end": 41}, {"type": "EMAIL", "start": 51, "end": 72}]}
-{"text": "Please summarize the complaint from Khaled Mostafa, phone 01044206788", "entities": [{"type": "PERSON", "start": 36, "end": 50}, {"type": "PHONE", "start": 58, "end": 69}]}
-{"text": "يوسف السيد محمد وياسين سليمان حضروا الاجتماع", "entities": [{"type": "PERSON", "start": 0, "end": 15}, {"type": "PERSON", "start": 17, "end": 29}]}
-{"text": "حسابي البنكي EG309421047095214562328588424 ومحتاج أراجع الحركات", "entities": [{"type": "IBAN", "start": 13, "end": 42}]}
-{"text": "My card number is 4178 1080 1326 7736 and my IBAN is EG460260647468723430980500978", "entities": [{"type": "CARD", "start": 18, "end": 37}, {"type": "IBAN", "start": 53, "end": 82}]}
+{"text": "Send the invoice to omar.hassan@company.com.eg for Mona Ali", "entities": [{"type": "EMAIL", "start": 20, "end": 46}, {"type": "PERSON", "start": 51, "end": 59}]}
+{"text": "حلل شكوى بسمة علي، رقمه القومي 2981 2190 2158 14، وتليفونه 01047660728", "entities": [{"type": "PERSON", "start": 9, "end": 17}, {"type": "NID", "start": 31, "end": 48}, {"type": "PHONE", "start": 59, "end": 70}]}
+{"text": "الموظفة دينا عبدالله رقمها 01036915594 وإيميلها khaled34@outlook.com", "entities": [{"type": "PERSON", "start": 8, "end": 20}, {"type": "PHONE", "start": 27, "end": 38}, {"type": "EMAIL", "start": 48, "end": 68}]}
+{"text": "حسابي البنكي EG21 7147 8596 9691 5579 2499 1251 3 ومحتاج أراجع الحركات", "entities": [{"type": "IBAN", "start": 13, "end": 49}]}
+{"text": "Here is my config: AKIA4BXVH0TB4QOD4K7Y", "entities": [{"type": "SECRET", "start": 19, "end": 39}]}
+{"text": "السيرفر على 144.138.68.192 واللوحة على https://app.company.com/smlheq", "entities": [{"type": "IP", "start": 12, "end": 26}, {"type": "URL", "start": 39, "end": 69}]}
+{"text": "الميزانية 450000 والمصروفات 123456", "entities": []}
+{"text": "الهدى والرحمة في كل مكان", "entities": []}
+{"text": "جواز السفر رقم C51827553 ينتهي السنة الجاية", "entities": [{"type": "PASSPORT", "start": 15, "end": 24}]}
+{"text": "الرقم القومي للمريض ٢٥١٠٤١٧٢٤٦٢٩١٢", "entities": [{"type": "NID", "start": 20, "end": 34}]}
+{"text": "ابعت الرد على ahmed75@company.com.eg وخلي إبراهيم حسن فتحي يراجعه", "entities": [{"type": "EMAIL", "start": 14, "end": 36}, {"type": "PERSON", "start": 42, "end": 58}]}
+{"text": "Please summarize the complaint from Khaled Mostafa, phone 011-3004-7868", "entities": [{"type": "PERSON", "start": 36, "end": 50}, {"type": "PHONE", "start": 58, "end": 71}]}
+{"text": "محمود فتحي عبدالعزيز ومازن عبدالله حضروا الاجتماع", "entities": [{"type": "PERSON", "start": 0, "end": 20}, {"type": "PERSON", "start": 22, "end": 34}]}
+{"text": "passport no: C57113055 for Omar Hassan", "entities": [{"type": "PASSPORT", "start": 13, "end": 22}, {"type": "PERSON", "start": 27, "end": 38}]}
+{"text": "جمال الطبيعة هناك بيخطف القلب", "entities": []}
+{"text": "رقم الطلب 1234567890 بتاع الشحنة", "entities": []}
+{"text": "الإعداد اللي عندي هو AKIA0MELISH32R5MUBJD وعايز أدخل", "entities": [{"type": "SECRET", "start": 21, "end": 41}]}
+{"text": "كان عندنا امل كبير في المشروع", "entities": []}
+{"text": "بيانات العميل: نيرة عبدالعزيز - 26402110198393 - ahmed@yahoo.com", "entities": [{"type": "PERSON", "start": 15, "end": 29}, {"type": "NID", "start": 32, "end": 46}, {"type": "EMAIL", "start": 49, "end": 64}]}
+{"text": "Here is my config: sk-RV51Is42BZaHgbyjdQdmrWYksRqj1dSY", "entities": [{"type": "SECRET", "start": 19, "end": 54}]}
+{"text": "الموظفة إبراهيم عبدالعزيز إبراهيم رقمها 01254615679 وإيميلها nour4@gmail.com", "entities": [{"type": "PERSON", "start": 8, "end": 33}, {"type": "PHONE", "start": 40, "end": 51}, {"type": "EMAIL", "start": 61, "end": 76}]}
+{"text": "الرقم الوظيفي 969308 للموظف أسامة عبدالعزيز", "entities": [{"type": "EMPLOYEE_ID", "start": 14, "end": 20}, {"type": "PERSON", "start": 28, "end": 43}]}
+{"text": "الإعداد اللي عندي هو AKIAP3X5M8PJA0BO8WAV وعايز أدخل", "entities": [{"type": "SECRET", "start": 21, "end": 41}]}
+{"text": "My card number is 5351-5850-6431-7138 and my IBAN is EG789005329318393352904228421", "entities": [{"type": "CARD", "start": 18, "end": 37}, {"type": "IBAN", "start": 53, "end": 82}]}
+{"text": "passport no: B00504556 for Mona Ali", "entities": [{"type": "PASSPORT", "start": 13, "end": 22}, {"type": "PERSON", "start": 27, "end": 35}]}
+{"text": "Please summarize the complaint from Khaled Mostafa, phone 01092755719", "entities": [{"type": "PERSON", "start": 36, "end": 50}, {"type": "PHONE", "start": 58, "end": 69}]}
+{"text": "جمال الطبيعة هناك بيخطف القلب", "entities": []}
+{"text": "Send the invoice to ahmed@company.com.eg for Mona Ali", "entities": [{"type": "EMAIL", "start": 20, "end": 40}, {"type": "PERSON", "start": 45, "end": 53}]}
+{"text": "اسمه هبة السيد إبراهيم وساكن في القاهرة", "entities": [{"type": "PERSON", "start": 5, "end": 22}]}
+{"text": "السيرفر على 240.226.147.148 واللوحة على https://www.example.gov.eg/zpzngd", "entities": [{"type": "IP", "start": 12, "end": 27}, {"type": "URL", "start": 40, "end": 73}]}
+{"text": "رقم الطلب 1234567890 بتاع الشحنة", "entities": []}
+{"text": "اتصل بالفرع على 0403171274 أو على 01267737826", "entities": [{"type": "LANDLINE", "start": 16, "end": 26}, {"type": "PHONE", "start": 34, "end": 45}]}
+{"text": "الرقم الوظيفي 69096 للموظف لمياء محمد", "entities": [{"type": "EMPLOYEE_ID", "start": 14, "end": 19}, {"type": "PERSON", "start": 27, "end": 37}]}
+{"text": "اسمه محمود إبراهيم وساكن في القاهرة", "entities": [{"type": "PERSON", "start": 5, "end": 18}]}
 {"text": "إبراهيم محمد مصطفى وريم حسن حضروا الاجتماع", "entities": [{"type": "PERSON", "start": 0, "end": 18}, {"type": "PERSON", "start": 20, "end": 27}]}
-{"text": "My card number is 5064 0391 0651 8012 and my IBAN is EG89 0462 2656 7661 8251 2868 2300 4", "entities": [{"type": "CARD", "start": 18, "end": 37}, {"type": "IBAN", "start": 53, "end": 89}]}
-{"text": "عايز أعرف الفرق بين الخطة الشهرية والسنوية", "entities": []}
-{"text": "ابعت الرد على mona8@gmail.com وخلي بسمة محمد يراجعه", "entities": [{"type": "EMAIL", "start": 14, "end": 29}, {"type": "PERSON", "start": 35, "end": 44}]}
-{"text": "ابعت الرد على nour86@yahoo.com وخلي مصطفى فتحي يراجعه", "entities": [{"type": "EMAIL", "start": 14, "end": 30}, {"type": "PERSON", "start": 36, "end": 46}]}
-{"text": "المواطن مازن السيد بيشتكي من تأخر الطلب، كلمه على 010 5415 6676", "entities": [{"type": "PERSON", "start": 8, "end": 18}, {"type": "PHONE", "start": 50, "end": 63}]}
-{"text": "الاجتماع يوم 20 يناير 2024 الساعة 10", "entities": []}
-{"text": "My card number is 4120 4556 1100 2257 and my IBAN is EG617941552166746762120216979", "entities": [{"type": "CARD", "start": 18, "end": 37}, {"type": "IBAN", "start": 53, "end": 82}]}
-{"text": "حسابي البنكي EG70 3334 6800 7229 0349 4466 5743 7 ومحتاج أراجع الحركات", "entities": [{"type": "IBAN", "start": 13, "end": 49}]}
-{"text": "Send the invoice to ahmed853@outlook.com for Ahmed Mohamed", "entities": [{"type": "EMAIL", "start": 20, "end": 40}, {"type": "PERSON", "start": 45, "end": 58}]}
-{"text": "ابعت الرد على nour@gmail.com وخلي ميرنا فتحي يراجعه", "entities": [{"type": "EMAIL", "start": 14, "end": 28}, {"type": "PERSON", "start": 34, "end": 44}]}
-{"text": "المواطن سارة حسن حسن بيشتكي من تأخر الطلب، كلمه على 01027588425", "entities": [{"type": "PERSON", "start": 8, "end": 20}, {"type": "PHONE", "start": 52, "end": 63}]}
-{"text": "Please summarize the complaint from Omar Hassan, phone +201510143888", "entities": [{"type": "PERSON", "start": 36, "end": 47}, {"type": "PHONE", "start": 55, "end": 68}]}
-{"text": "الاجتماع يوم 20 يناير 2024 الساعة 10", "entities": []}
-{"text": "ابعت الرد على omar.hassan303@gmail.com وخلي جيهان علي يراجعه", "entities": [{"type": "EMAIL", "start": 14, "end": 38}, {"type": "PERSON", "start": 44, "end": 53}]}
-{"text": "رقم الطلب 1234567890 بتاع الشحنة", "entities": []}
-{"text": "The meeting is at 5 pm in room 12", "entities": []}
-{"text": "كلمني على 01080339740 لو في أي حاجة", "entities": [{"type": "PHONE", "start": 10, "end": 21}]}
-{"text": "حلل شكوى أسامة إبراهيم، رقمه القومي ٣٠١٠٥٠٨٢٠١٠٣٦٩، وتليفونه ٠١٠١٧٩٨٠٨٩٣", "entities": [{"type": "PERSON", "start": 9, "end": 22}, {"type": "NID", "start": 36, "end": 50}, {"type": "PHONE", "start": 61, "end": 72}]}
-{"text": "الرقم القومي للمريض 3070 9151 0982 59", "entities": [{"type": "NID", "start": 20, "end": 37}]}
-{"text": "كلمني على 012 2351 1615 لو في أي حاجة", "entities": [{"type": "PHONE", "start": 10, "end": 23}]}
-{"text": "Here is my config: AKIAVH3EJOZ9XFZAQ8H3", "entities": [{"type": "SECRET", "start": 19, "end": 39}]}
-{"text": "كلمني على 01065604945 لو في أي حاجة", "entities": [{"type": "PHONE", "start": 10, "end": 21}]}
-{"text": "الاجتماع الساعة 5 يوم الخميس في القاعة الكبيرة", "entities": []}
-{"text": "المواطن ميرنا علي بيشتكي من تأخر الطلب، كلمه على 012 4518 7053", "entities": [{"type": "PERSON", "start": 8, "end": 17}, {"type": "PHONE", "start": 49, "end": 62}]}
-{"text": "الإعداد اللي عندي هو sk-TUEHAXA0KeiuPeCDRHwi41XJOLlX9iBG وعايز أدخل", "entities": [{"type": "SECRET", "start": 21, "end": 56}]}
-{"text": "الرقم القومي للمريض ٣٠١٠٣٢٤٠٢١٨٣٦٦", "entities": [{"type": "NID", "start": 20, "end": 34}]}
-{"text": "حلل شكوى كريم محمد، رقمه القومي 28706011240268، وتليفونه 01077589178", "entities": [{"type": "PERSON", "start": 9, "end": 18}, {"type": "NID", "start": 32, "end": 46}, {"type": "PHONE", "start": 57, "end": 68}]}
-{"text": "My card number is 5798-6872-7743-4873 and my IBAN is EG42 3471 4345 5812 2362 3166 5876 0", "entities": [{"type": "CARD", "start": 18, "end": 37}, {"type": "IBAN", "start": 53, "end": 89}]}
-{"text": "اسمه ميرنا إبراهيم وساكن في القاهرة", "entities": [{"type": "PERSON", "start": 5, "end": 18}]}
-{"text": "Please write a summary of the quarterly report", "entities": []}
-{"text": "اسمه خالد محمد وساكن في القاهرة", "entities": [{"type": "PERSON", "start": 5, "end": 14}]}
-{"text": "حلل شكوى نور حسن، رقمه القومي 30502140736968، وتليفونه +201545352181", "entities": [{"type": "PERSON", "start": 9, "end": 16}, {"type": "NID", "start": 30, "end": 44}, {"type": "PHONE", "start": 55, "end": 68}]}
-{"text": "الإعداد اللي عندي هو sk-ZaHgbyjdQdmrWYksRqj1dSYsnWIcw0Cg وعايز أدخل", "entities": [{"type": "SECRET", "start": 21, "end": 56}]}
-{"text": "Send the invoice to khaled937@company.com.eg for Ahmed Mohamed", "entities": [{"type": "EMAIL", "start": 20, "end": 44}, {"type": "PERSON", "start": 49, "end": 62}]}
-{"text": "الرقم القومي للمريض 3060 1202 3396 21", "entities": [{"type": "NID", "start": 20, "end": 37}]}
-{"text": "Please summarize the complaint from Sara Ibrahim, phone 01196627828", "entities": [{"type": "PERSON", "start": 36, "end": 48}, {"type": "PHONE", "start": 56, "end": 67}]}
-{"text": "بيانات العميل: دينا علي - 2900 7030 4623 44 - sara_ali57@company.com.eg", "entities": [{"type": "PERSON", "start": 15, "end": 23}, {"type": "NID", "start": 26, "end": 43}, {"type": "EMAIL", "start": 46, "end": 71}]}
-{"text": "الرقم القومي للمريض ٢٦٨٠٢١٧٣٥٨٠٥٩٢", "entities": [{"type": "NID", "start": 20, "end": 34}]}
-{"text": "نص عادي مفيهوش حاجة", "entities": []}
-{"text": "الرقم القومي للمريض ٣٠٣١١١٣٣٢٢٩٤٦٦", "entities": [{"type": "NID", "start": 20, "end": 34}]}
-{"text": "Please summarize the complaint from Ahmed Mohamed, phone 011-1722-3320", "entities": [{"type": "PERSON", "start": 36, "end": 49}, {"type": "PHONE", "start": 57, "end": 70}]}
-{"text": "حلل شكوى بهاء عبدالعزيز، رقمه القومي ٢٧١٠١٢٥٢٥٤١٣٨٣، وتليفونه ٠١٥٠٢٤١٠٣٨٦", "entities": [{"type": "PERSON", "start": 9, "end": 23}, {"type": "NID", "start": 37, "end": 51}, {"type": "PHONE", "start": 62, "end": 73}]}
-{"text": "الموظفة سارة عبدالعزيز رقمها ٠١٥٥٦٤٨٢٣٦٦ وإيميلها nour9@company.com.eg", "entities": [{"type": "PERSON", "start": 8, "end": 22}, {"type": "PHONE", "start": 29, "end": 40}, {"type": "EMAIL", "start": 50, "end": 70}]}
-{"text": "حسابي البنكي EG58 7966 0334 1918 2553 7147 8596 9 ومحتاج أراجع الحركات", "entities": [{"type": "IBAN", "start": 13, "end": 49}]}
-{"text": "ابعت الرد على ahmed@yahoo.com وخلي ياسين فتحي يراجعه", "entities": [{"type": "EMAIL", "start": 14, "end": 29}, {"type": "PERSON", "start": 35, "end": 45}]}
-{"text": "تم التحويل على البطاقة 5590-2771-6701-4504 النهاردة", "entities": [{"type": "CARD", "start": 23, "end": 42}]}
-{"text": "الموظفة محمود مصطفى سليمان رقمها 01567066253 وإيميلها omar.hassan72@gmail.com", "entities": [{"type": "PERSON", "start": 8, "end": 26}, {"type": "PHONE", "start": 33, "end": 44}, {"type": "EMAIL", "start": 54, "end": 77}]}
-{"text": "نص عادي مفيهوش حاجة", "entities": []}
-{"text": "عايز أعرف الفرق بين الخطة الشهرية والسنوية", "entities": []}
-{"text": "Send the invoice to khaled252@gmail.com for Sara Ibrahim", "entities": [{"type": "EMAIL", "start": 20, "end": 39}, {"type": "PERSON", "start": 44, "end": 56}]}
-{"text": "بيانات العميل: أسامة إبراهيم - 3091 0073 0124 06 - khaled575@outlook.com", "entities": [{"type": "PERSON", "start": 15, "end": 28}, {"type": "NID", "start": 31, "end": 48}, {"type": "EMAIL", "start": 51, "end": 72}]}
-{"text": "Send the invoice to nour175@outlook.com for Omar Hassan", "entities": [{"type": "EMAIL", "start": 20, "end": 39}, {"type": "PERSON", "start": 44, "end": 55}]}
-{"text": "المواطن نيرة سليمان بيشتكي من تأخر الطلب، كلمه على ٠١٢٩٧٨٢٠٧١٥", "entities": [{"type": "PERSON", "start": 8, "end": 19}, {"type": "PHONE", "start": 51, "end": 62}]}
-{"text": "كلمني على +201176724238 لو في أي حاجة", "entities": [{"type": "PHONE", "start": 10, "end": 23}]}
-{"text": "الرقم القومي للمريض 2590 6200 4947 98", "entities": [{"type": "NID", "start": 20, "end": 37}]}
-{"text": "الاجتماع الساعة 5 يوم الخميس في القاعة الكبيرة", "entities": []}
-{"text": "الموظفة عبدالرحمن علي مصطفى رقمها 012 6185 3747 وإيميلها ahmed@yahoo.com", "entities": [{"type": "PERSON", "start": 8, "end": 27}, {"type": "PHONE", "start": 34, "end": 47}, {"type": "EMAIL", "start": 57, "end": 72}]}
-{"text": "رقم الطلب 1234567890 بتاع الشحنة", "entities": []}
-{"text": "Send the invoice to khaled337@company.com.eg for Mona Ali", "entities": [{"type": "EMAIL", "start": 20, "end": 44}, {"type": "PERSON", "start": 49, "end": 57}]}
-{"text": "الإعداد اللي عندي هو password: sW7Cyz0QbE وعايز أدخل", "entities": [{"type": "SECRET", "start": 21, "end": 41}]}
-{"text": "حسابي البنكي EG074657871331509839301031051 ومحتاج أراجع الحركات", "entities": [{"type": "IBAN", "start": 13, "end": 42}]}
-{"text": "الطقس النهاردة حلو ونور الشمس جميلة", "entities": []}
-{"text": "الاجتماع الساعة 5 يوم الخميس في القاعة الكبيرة", "entities": []}
-{"text": "الإعداد اللي عندي هو sk-3jCIEwvJWIyD7u3mSpKyo2XAcuVET6Zy وعايز أدخل", "entities": [{"type": "SECRET", "start": 21, "end": 56}]}
-{"text": "Please summarize the complaint from Khaled Mostafa, phone 010-4436-9957", "entities": [{"type": "PERSON", "start": 36, "end": 50}, {"type": "PHONE", "start": 58, "end": 71}]}
-{"text": "بيانات العميل: جيهان فتحي - 29311210706513 - mona262@company.com.eg", "entities": [{"type": "PERSON", "start": 15, "end": 25}, {"type": "NID", "start": 28, "end": 42}, {"type": "EMAIL", "start": 45, "end": 67}]}
-{"text": "My card number is 4130-5548-8510-2724 and my IBAN is EG816149331637351609177982708", "entities": [{"type": "CARD", "start": 18, "end": 37}, {"type": "IBAN", "start": 53, "end": 82}]}
-{"text": "الرقم القومي للمريض 2520 9262 7353 65", "entities": [{"type": "NID", "start": 20, "end": 37}]}
-{"text": "Please summarize the complaint from Omar Hassan, phone 01047735866", "entities": [{"type": "PERSON", "start": 36, "end": 47}, {"type": "PHONE", "start": 55, "end": 66}]}
-{"text": "ابعت الرد على ahmed@yahoo.com وخلي نيرة حسن عبدالله يراجعه", "entities": [{"type": "EMAIL", "start": 14, "end": 29}, {"type": "PERSON", "start": 35, "end": 51}]}
-{"text": "تم التحويل على البطاقة 5546 6590 5151 8648 النهاردة", "entities": [{"type": "CARD", "start": 23, "end": 42}]}
-{"text": "اسمه بسمة مصطفى وساكن في القاهرة", "entities": [{"type": "PERSON", "start": 5, "end": 15}]}
-{"text": "آية حسن ولمياء علي علي حضروا الاجتماع", "entities": [{"type": "PERSON", "start": 0, "end": 7}, {"type": "PERSON", "start": 9, "end": 22}]}
-{"text": "اسمه ياسين علي إبراهيم وساكن في القاهرة", "entities": [{"type": "PERSON", "start": 5, "end": 22}]}
-{"text": "كلمني على 01223986800 لو في أي حاجة", "entities": [{"type": "PHONE", "start": 10, "end": 21}]}
-{"text": "تم التحويل على البطاقة 5002 9218 5156 9156 النهاردة", "entities": [{"type": "CARD", "start": 23, "end": 42}]}
-{"text": "الموظفة لمياء حسن رقمها 011 5135 3465 وإيميلها omar.hassan71@outlook.com", "entities": [{"type": "PERSON", "start": 8, "end": 17}, {"type": "PHONE", "start": 24, "end": 37}, {"type": "EMAIL", "start": 47, "end": 72}]}
-{"text": "الإعداد اللي عندي هو كلمة السر: HMGmVzsPd وعايز أدخل", "entities": [{"type": "SECRET", "start": 21, "end": 41}]}
-{"text": "الإعداد اللي عندي هو sk-hDStSz8rGIFCfMc4BVuMqbfo9R13KL8b وعايز أدخل", "entities": [{"type": "SECRET", "start": 21, "end": 56}]}
-{"text": "الرقم القومي للمريض 27310181062045", "entities": [{"type": "NID", "start": 20, "end": 34}]}
-{"text": "حلل شكوى دينا السيد، رقمه القومي ٢٥٤٠٨١٢٢٠٦٤٧٤٣، وتليفونه 01513695944", "entities": [{"type": "PERSON", "start": 9, "end": 19}, {"type": "NID", "start": 33, "end": 47}, {"type": "PHONE", "start": 58, "end": 69}]}
-{"text": "الموظفة بسمة سليمان رقمها 012 8669 3465 وإيميلها sara_ali2@outlook.com", "entities": [{"type": "PERSON", "start": 8, "end": 19}, {"type": "PHONE", "start": 26, "end": 39}, {"type": "EMAIL", "start": 49, "end": 70}]}
-{"text": "بيانات العميل: بهاء محمد - ٢٩٥١١١١١٠٢٠٤٧٢ - sara_ali@gmail.com", "entities": [{"type": "PERSON", "start": 15, "end": 24}, {"type": "NID", "start": 27, "end": 41}, {"type": "EMAIL", "start": 44, "end": 62}]}
-{"text": "المواطن سارة مصطفى بيشتكي من تأخر الطلب، كلمه على 01007661771", "entities": [{"type": "PERSON", "start": 8, "end": 18}, {"type": "PHONE", "start": 50, "end": 61}]}
+{"text": "رقم التسجيل الضريبي 296-201-533 والسجل التجاري 8844431", "entities": [{"type": "TAX_ID", "start": 20, "end": 31}, {"type": "COMMERCIAL_REG", "start": 47, "end": 54}]}
+{"text": "رقم الملف الطبي 9842579 للمريض عمر إبراهيم", "entities": [{"type": "MRN", "start": 16, "end": 23}, {"type": "PERSON", "start": 31, "end": 42}]}
 {"text": "المبلغ المطلوب 5000 جنيه والباقي 12000", "entities": []}
-{"text": "حمزة سليمان وأسامة محمد فتحي حضروا الاجتماع", "entities": [{"type": "PERSON", "start": 0, "end": 11}, {"type": "PERSON", "start": 13, "end": 28}]}
-{"text": "اسمه أسامة إبراهيم سليمان وساكن في القاهرة", "entities": [{"type": "PERSON", "start": 5, "end": 25}]}
-{"text": "كلمني على 010-2567-4680 لو في أي حاجة", "entities": [{"type": "PHONE", "start": 10, "end": 23}]}
-{"text": "المبلغ المطلوب 5000 جنيه والباقي 12000", "entities": []}
-{"text": "حلل شكوى مصطفى عبدالله علي، رقمه القومي ٢٩٨٠١٠٨١٣٠٩٢٣٢، وتليفونه ٠١٠٩٣٧٤٥٢٩٩", "entities": [{"type": "PERSON", "start": 9, "end": 26}, {"type": "NID", "start": 40, "end": 54}, {"type": "PHONE", "start": 65, "end": 76}]}
-{"text": "كلمني على 01154599102 لو في أي حاجة", "entities": [{"type": "PHONE", "start": 10, "end": 21}]}
-{"text": "تم التحويل على البطاقة 5241 9138 0003 0753 النهاردة", "entities": [{"type": "CARD", "start": 23, "end": 42}]}
-{"text": "الإعداد اللي عندي هو كلمة السر: 06UKuKMXR وعايز أدخل", "entities": [{"type": "SECRET", "start": 21, "end": 41}]}
-{"text": "Send the invoice to ahmed1@outlook.com for Ahmed Mohamed", "entities": [{"type": "EMAIL", "start": 20, "end": 38}, {"type": "PERSON", "start": 43, "end": 56}]}
-{"text": "المبلغ المطلوب 5000 جنيه والباقي 12000", "entities": []}
-{"text": "الموظفة ريم سليمان رقمها 010-9749-9309 وإيميلها mona230@gmail.com", "entities": [{"type": "PERSON", "start": 8, "end": 18}, {"type": "PHONE", "start": 25, "end": 38}, {"type": "EMAIL", "start": 48, "end": 65}]}
-{"text": "حسابي البنكي EG749828073741672434266179796 ومحتاج أراجع الحركات", "entities": [{"type": "IBAN", "start": 13, "end": 42}]}
-{"text": "ابعت الرد على omar.hassan289@gmail.com وخلي حمزة إبراهيم يراجعه", "entities": [{"type": "EMAIL", "start": 14, "end": 38}, {"type": "PERSON", "start": 44, "end": 56}]}
-{"text": "الطقس النهاردة حلو ونور الشمس جميلة", "entities": []}
-{"text": "Send the invoice to mona6@yahoo.com for Khaled Mostafa", "entities": [{"type": "EMAIL", "start": 20, "end": 35}, {"type": "PERSON", "start": 40, "end": 54}]}
-{"text": "كريم حسن وأسامة محمد حضروا الاجتماع", "entities": [{"type": "PERSON", "start": 0, "end": 8}, {"type": "PERSON", "start": 10, "end": 20}]}
-{"text": "ابعت الرد على sara_ali971@outlook.com وخلي نيرة عبدالله مصطفى يراجعه", "entities": [{"type": "EMAIL", "start": 14, "end": 37}, {"type": "PERSON", "start": 43, "end": 61}]}
-{"text": "ابعت الرد على nour@outlook.com وخلي وليد عبدالله يراجعه", "entities": [{"type": "EMAIL", "start": 14, "end": 30}, {"type": "PERSON", "start": 36, "end": 48}]}
-{"text": "الإعداد اللي عندي هو sk-PYv0iQS18VR6HfPQBGxbxtl8nv8XFmoi وعايز أدخل", "entities": [{"type": "SECRET", "start": 21, "end": 56}]}
-{"text": "الموظفة جيهان إبراهيم رقمها 015-2890-0287 وإيميلها mona@outlook.com", "entities": [{"type": "PERSON", "start": 8, "end": 21}, {"type": "PHONE", "start": 28, "end": 41}, {"type": "EMAIL", "start": 51, "end": 67}]}
-{"text": "Here is my config: AKIAPAAFH5JF6EGQO3SQ", "entities": [{"type": "SECRET", "start": 19, "end": 39}]}
-{"text": "نص عادي مفيهوش حاجة", "entities": []}
-{"text": "My card number is 5063 2424 1541 5208 and my IBAN is EG174361103712938700516271361", "entities": [{"type": "CARD", "start": 18, "end": 37}, {"type": "IBAN", "start": 53, "end": 82}]}
-{"text": "The meeting is at 5 pm in room 12", "entities": []}
-{"text": "Send the invoice to khaled@company.com.eg for Khaled Mostafa", "entities": [{"type": "EMAIL", "start": 20, "end": 41}, {"type": "PERSON", "start": 46, "end": 60}]}
-{"text": "اسمه نيرة عبدالله وساكن في القاهرة", "entities": [{"type": "PERSON", "start": 5, "end": 17}]}
-{"text": "بيانات العميل: إبراهيم علي السيد - ٣٠٥٠٥٠٤٠٩١٢٦٧٨ - ahmed@gmail.com", "entities": [{"type": "PERSON", "start": 15, "end": 32}, {"type": "NID", "start": 35, "end": 49}, {"type": "EMAIL", "start": 52, "end": 67}]}
-{"text": "المواطن دينا عبدالعزيز علي بيشتكي من تأخر الطلب، كلمه على 01213975523", "entities": [{"type": "PERSON", "start": 8, "end": 26}, {"type": "PHONE", "start": 58, "end": 69}]}
-{"text": "Send the invoice to mona940@yahoo.com for Sara Ibrahim", "entities": [{"type": "EMAIL", "start": 20, "end": 37}, {"type": "PERSON", "start": 42, "end": 54}]}
-{"text": "محمود حسن ونيرة السيد سليمان حضروا الاجتماع", "entities": [{"type": "PERSON", "start": 0, "end": 9}, {"type": "PERSON", "start": 11, "end": 28}]}
-{"text": "اكتبلي ملخص عن تاريخ مصر القديمة", "entities": []}
-{"text": "بيانات العميل: أسامة محمد - 2720 4240 7952 05 - nour7@outlook.com", "entities": [{"type": "PERSON", "start": 15, "end": 25}, {"type": "NID", "start": 28, "end": 45}, {"type": "EMAIL", "start": 48, "end": 65}]}
-{"text": "بيانات العميل: سيف محمد - 30403133341459 - mona7@yahoo.com", "entities": [{"type": "PERSON", "start": 15, "end": 23}, {"type": "NID", "start": 26, "end": 40}, {"type": "EMAIL", "start": 43, "end": 58}]}
-{"text": "تم التحويل على البطاقة 4395 5905 9929 3789 النهاردة", "entities": [{"type": "CARD", "start": 23, "end": 42}]}
-{"text": "اسمه منى مصطفى وساكن في القاهرة", "entities": [{"type": "PERSON", "start": 5, "end": 14}]}
-{"text": "My card number is 4262-1745-9615-8657 and my IBAN is EG497809134316117240050455623", "entities": [{"type": "CARD", "start": 18, "end": 37}, {"type": "IBAN", "start": 53, "end": 82}]}
-{"text": "عايز أعرف الفرق بين الخطة الشهرية والسنوية", "entities": []}
-{"text": "بيانات العميل: أسامة سليمان - 30111083109859 - nour@outlook.com", "entities": [{"type": "PERSON", "start": 15, "end": 27}, {"type": "NID", "start": 30, "end": 44}, {"type": "EMAIL", "start": 47, "end": 63}]}
+{"text": "الموظفة هبة حسن السيد رقمها 01527790104 وإيميلها mona143@company.com.eg", "entities": [{"type": "PERSON", "start": 8, "end": 21}, {"type": "PHONE", "start": 28, "end": 39}, {"type": "EMAIL", "start": 49, "end": 71}]}
+{"text": "My card number is 5220-2341-3261-1177 and my IBAN is EG87 0068 1149 2164 3347 2282 0055 7", "entities": [{"type": "CARD", "start": 18, "end": 37}, {"type": "IBAN", "start": 53, "end": 89}]}
+{"text": "كلمني على 01227177449 لو في أي حاجة", "entities": [{"type": "PHONE", "start": 10, "end": 21}]}
+{"text": "Please summarize the complaint from Khaled Mostafa, phone ٠١٠٦٤٥٣٥٢١٨", "entities": [{"type": "PERSON", "start": 36, "end": 50}, {"type": "PHONE", "start": 58, "end": 69}]}
+{"text": "كلمني على 015-5880-4341 لو في أي حاجة", "entities": [{"type": "PHONE", "start": 10, "end": 23}]}
+{"text": "الإعداد اللي عندي هو كلمة السر: zSptQLxEJ وعايز أدخل", "entities": [{"type": "SECRET", "start": 21, "end": 41}]}
+{"text": "اتصل بالفرع على 032199330 أو على 01130165712", "entities": [{"type": "LANDLINE", "start": 16, "end": 25}, {"type": "PHONE", "start": 33, "end": 44}]}
+{"text": "My card number is 4178 1080 1326 7736 and my IBAN is EG460260647468723430980500978", "entities": [{"type": "CARD", "start": 18, "end": 37}, {"type": "IBAN", "start": 53, "end": 82}]}
+{"text": "Here is my config: password: HVdJ7B1LE7", "entities": [{"type": "SECRET", "start": 19, "end": 39}]}
+{"text": "حسابي البنكي EG547124065965756924593752654 ومحتاج أراجع الحركات", "entities": [{"type": "IBAN", "start": 13, "end": 42}]}
 {"text": "الاجتماع يوم 20 يناير 2024 الساعة 10", "entities": []}
-{"text": "اسمه هبة عبدالعزيز وساكن في القاهرة", "entities": [{"type": "PERSON", "start": 5, "end": 18}]}
-{"text": "ابعت الرد على omar.hassan86@company.com.eg وخلي أحمد علي يراجعه", "entities": [{"type": "EMAIL", "start": 14, "end": 42}, {"type": "PERSON", "start": 48, "end": 56}]}
-{"text": "تم التحويل على البطاقة 5870 5685 6624 6288 النهاردة", "entities": [{"type": "CARD", "start": 23, "end": 42}]}
-{"text": "حسابي البنكي EG325175183046990139837354033 ومحتاج أراجع الحركات", "entities": [{"type": "IBAN", "start": 13, "end": 42}]}
-{"text": "Please summarize the complaint from Ahmed Mohamed, phone 010 9190 1581", "entities": [{"type": "PERSON", "start": 36, "end": 49}, {"type": "PHONE", "start": 57, "end": 70}]}
-{"text": "الإعداد اللي عندي هو password: WkrC5Gj1Bf وعايز أدخل", "entities": [{"type": "SECRET", "start": 21, "end": 41}]}
-{"text": "ابعت الرد على ahmed5@yahoo.com وخلي محمود سليمان يراجعه", "entities": [{"type": "EMAIL", "start": 14, "end": 30}, {"type": "PERSON", "start": 36, "end": 48}]}
-{"text": "الموظفة إبراهيم عبدالله رقمها +201226221890 وإيميلها nour7@company.com.eg", "entities": [{"type": "PERSON", "start": 8, "end": 23}, {"type": "PHONE", "start": 30, "end": 43}, {"type": "EMAIL", "start": 53, "end": 73}]}
-{"text": "بيانات العميل: جيهان السيد - ٢٥٤١١٢١٢٦٥٨٢٠٢ - ahmed1@yahoo.com", "entities": [{"type": "PERSON", "start": 15, "end": 26}, {"type": "NID", "start": 29, "end": 43}, {"type": "EMAIL", "start": 46, "end": 62}]}
-{"text": "نص عادي مفيهوش حاجة", "entities": []}
-{"text": "حسابي البنكي EG96 0307 0534 5786 1035 7972 7985 5 ومحتاج أراجع الحركات", "entities": [{"type": "IBAN", "start": 13, "end": 49}]}
-{"text": "الرقم القومي للمريض ٢٦١١٢٢٥١١٧٠٦٥٣", "entities": [{"type": "NID", "start": 20, "end": 34}]}
-{"text": "Send the invoice to sara_ali188@yahoo.com for Omar Hassan", "entities": [{"type": "EMAIL", "start": 20, "end": 41}, {"type": "PERSON", "start": 46, "end": 57}]}
-{"text": "Send the invoice to mona3@yahoo.com for Ahmed Mohamed", "entities": [{"type": "EMAIL", "start": 20, "end": 35}, {"type": "PERSON", "start": 40, "end": 53}]}
-{"text": "بيانات العميل: آية فتحي - 28803222955719 - khaled65@company.com.eg", "entities": [{"type": "PERSON", "start": 15, "end": 23}, {"type": "NID", "start": 26, "end": 40}, {"type": "EMAIL", "start": 43, "end": 66}]}
-{"text": "شروق حسن فتحي ووليد فتحي علي حضروا الاجتماع", "entities": [{"type": "PERSON", "start": 0, "end": 13}, {"type": "PERSON", "start": 15, "end": 28}]}
-{"text": "الموظفة أحمد السيد حسن رقمها 01081960013 وإيميلها khaled@yahoo.com", "entities": [{"type": "PERSON", "start": 8, "end": 22}, {"type": "PHONE", "start": 29, "end": 40}, {"type": "EMAIL", "start": 50, "end": 66}]}
-{"text": "My card number is 5287-4315-2742-0541 and my IBAN is EG46 3296 6851 6122 7530 4637 4549 9", "entities": [{"type": "CARD", "start": 18, "end": 37}, {"type": "IBAN", "start": 53, "end": 89}]}
-{"text": "اسمه عمر حسن عبدالعزيز وساكن في القاهرة", "entities": [{"type": "PERSON", "start": 5, "end": 22}]}
-{"text": "Please summarize the complaint from Ahmed Mohamed, phone +201233555439", "entities": [{"type": "PERSON", "start": 36, "end": 49}, {"type": "PHONE", "start": 57, "end": 70}]}
-{"text": "خالد محمد وجيهان السيد حضروا الاجتماع", "entities": [{"type": "PERSON", "start": 0, "end": 9}, {"type": "PERSON", "start": 11, "end": 22}]}
-{"text": "الإعداد اللي عندي هو password: n12ujfTp9w وعايز أدخل", "entities": [{"type": "SECRET", "start": 21, "end": 41}]}
-{"text": "الاجتماع يوم 20 يناير 2024 الساعة 10", "entities": []}
-{"text": "My card number is 4872148951343320 and my IBAN is EG41 0379 1769 3676 3201 6328 7083 1", "entities": [{"type": "CARD", "start": 18, "end": 34}, {"type": "IBAN", "start": 50, "end": 86}]}
-{"text": "Here is my config: password: hQwCp5PN6N", "entities": [{"type": "SECRET", "start": 19, "end": 39}]}
-{"text": "Here is my config: sk-PmW9susPd6XfPKoIVU27c66lA41l76c1", "entities": [{"type": "SECRET", "start": 19, "end": 54}]}
-{"text": "Please summarize the complaint from Sara Ibrahim, phone 01584801845", "entities": [{"type": "PERSON", "start": 36, "end": 48}, {"type": "PHONE", "start": 56, "end": 67}]}
-{"text": "اسمه عبدالرحمن محمد وساكن في القاهرة", "entities": [{"type": "PERSON", "start": 5, "end": 19}]}
-{"text": "Here is my config: password: OaSkfF2BPY", "entities": [{"type": "SECRET", "start": 19, "end": 39}]}
-{"text": "الموظفة وليد مصطفى علي رقمها ٠١٠٤٦٩٦٣٢٥٩ وإيميلها omar.hassan2@outlook.com", "entities": [{"type": "PERSON", "start": 8, "end": 22}, {"type": "PHONE", "start": 29, "end": 40}, {"type": "EMAIL", "start": 50, "end": 74}]}
-{"text": "الإعداد اللي عندي هو sk-tKNdN9Vg8WnOnqQfkplJekaACSMEscos وعايز أدخل", "entities": [{"type": "SECRET", "start": 21, "end": 56}]}
-{"text": "تم التحويل على البطاقة 4607 3375 4330 3650 النهاردة", "entities": [{"type": "CARD", "start": 23, "end": 42}]}
-{"text": "الموظفة دينا علي رقمها ٠١١١٠٠٣٢٣٦٥ وإيميلها nour@company.com.eg", "entities": [{"type": "PERSON", "start": 8, "end": 16}, {"type": "PHONE", "start": 23, "end": 34}, {"type": "EMAIL", "start": 44, "end": 63}]}
-{"text": "كلمني على 011 1473 7996 لو في أي حاجة", "entities": [{"type": "PHONE", "start": 10, "end": 23}]}
-{"text": "Order number 123456789012 shipped yesterday", "entities": []}
-{"text": "ابعت الرد على ahmed30@gmail.com وخلي ميرنا عبدالعزيز عبدالعزيز يراجعه", "entities": [{"type": "EMAIL", "start": 14, "end": 31}, {"type": "PERSON", "start": 37, "end": 62}]}
-{"text": "لمياء إبراهيم ووليد عبدالعزيز السيد حضروا الاجتماع", "entities": [{"type": "PERSON", "start": 0, "end": 13}, {"type": "PERSON", "start": 15, "end": 35}]}
-{"text": "نص عادي مفيهوش حاجة", "entities": []}
-{"text": "ابعت الرد على omar.hassan51@outlook.com وخلي محمد عبدالعزيز يراجعه", "entities": [{"type": "EMAIL", "start": 14, "end": 39}, {"type": "PERSON", "start": 45, "end": 59}]}
-{"text": "تم التحويل على البطاقة 5010 3930 8705 9321 النهاردة", "entities": [{"type": "CARD", "start": 23, "end": 42}]}
-{"text": "بيانات العميل: نور فتحي - 27410071706088 - omar.hassan159@company.com.eg", "entities": [{"type": "PERSON", "start": 15, "end": 23}, {"type": "NID", "start": 26, "end": 40}, {"type": "EMAIL", "start": 43, "end": 72}]}
-{"text": "حلل شكوى إيمان السيد، رقمه القومي ٣٠٨١٢٢٤٣٥٩٣٧٣٤، وتليفونه +201506562729", "entities": [{"type": "PERSON", "start": 9, "end": 20}, {"type": "NID", "start": 34, "end": 48}, {"type": "PHONE", "start": 59, "end": 72}]}
-{"text": "اسمه نيرة عبدالله وساكن في القاهرة", "entities": [{"type": "PERSON", "start": 5, "end": 17}]}
-{"text": "مصطفى مصطفى وإبراهيم عبدالعزيز حضروا الاجتماع", "entities": [{"type": "PERSON", "start": 0, "end": 11}, {"type": "PERSON", "start": 13, "end": 30}]}
-{"text": "اكتبلي ملخص عن تاريخ مصر القديمة", "entities": []}
-{"text": "تم التحويل على البطاقة 4812-1913-6193-9900 النهاردة", "entities": [{"type": "CARD", "start": 23, "end": 42}]}
-{"text": "الإعداد اللي عندي هو password: 7yyA9YRu9J وعايز أدخل", "entities": [{"type": "SECRET", "start": 21, "end": 41}]}
-{"text": "My card number is 4753-5560-9320-4891 and my IBAN is EG546423536937854777252287280", "entities": [{"type": "CARD", "start": 18, "end": 37}, {"type": "IBAN", "start": 53, "end": 82}]}
-{"text": "المواطن خالد عبدالعزيز حسن بيشتكي من تأخر الطلب، كلمه على ٠١١٥٣٥٨٤١٤٣", "entities": [{"type": "PERSON", "start": 8, "end": 26}, {"type": "PHONE", "start": 58, "end": 69}]}
-{"text": "الإعداد اللي عندي هو AKIADW6ET32CDXSEF6Y3 وعايز أدخل", "entities": [{"type": "SECRET", "start": 21, "end": 41}]}
-{"text": "الرقم القومي للمريض 3000 8041 9611 25", "entities": [{"type": "NID", "start": 20, "end": 37}]}
-{"text": "اكتبلي ملخص عن تاريخ مصر القديمة", "entities": []}
-{"text": "Please summarize the complaint from Khaled Mostafa, phone 015-2050-6149", "entities": [{"type": "PERSON", "start": 36, "end": 50}, {"type": "PHONE", "start": 58, "end": 71}]}
-{"text": "Here is my config: sk-88rcSxnCC8p2xgRxI5Pwdzrm9h820DfQ", "entities": [{"type": "SECRET", "start": 19, "end": 54}]}
-{"text": "الإعداد اللي عندي هو كلمة السر: STFuEwJ77 وعايز أدخل", "entities": [{"type": "SECRET", "start": 21, "end": 41}]}
-{"text": "الرقم القومي للمريض 3051 0231 3752 65", "entities": [{"type": "NID", "start": 20, "end": 37}]}
-{"text": "محمود حسن ونور محمد حضروا الاجتماع", "entities": [{"type": "PERSON", "start": 0, "end": 9}, {"type": "PERSON", "start": 11, "end": 19}]}
-{"text": "Order number 123456789012 shipped yesterday", "entities": []}
-{"text": "حسابي البنكي EG152697311219656523413899940 ومحتاج أراجع الحركات", "entities": [{"type": "IBAN", "start": 13, "end": 42}]}
-{"text": "الرقم القومي للمريض 3000 9142 7882 63", "entities": [{"type": "NID", "start": 20, "end": 37}]}
-{"text": "The meeting is at 5 pm in room 12", "entities": []}
-{"text": "الموظفة ياسين السيد محمد رقمها ٠١٢٩٦٦٣١٩٣١ وإيميلها omar.hassan@gmail.com", "entities": [{"type": "PERSON", "start": 8, "end": 24}, {"type": "PHONE", "start": 31, "end": 42}, {"type": "EMAIL", "start": 52, "end": 73}]}
-{"text": "تم التحويل على البطاقة 5442-2096-9029-5938 النهاردة", "entities": [{"type": "CARD", "start": 23, "end": 42}]}
-{"text": "اكتبلي ملخص عن تاريخ مصر القديمة", "entities": []}
-{"text": "كلمني على 01154083866 لو في أي حاجة", "entities": [{"type": "PHONE", "start": 10, "end": 21}]}
-{"text": "Please summarize the complaint from Mona Ali, phone ٠١١١٤٦٥٨٤٠٤", "entities": [{"type": "PERSON", "start": 36, "end": 44}, {"type": "PHONE", "start": 52, "end": 63}]}
-{"text": "الإعداد اللي عندي هو sk-ECvl9dq83Eh0ezFeKORdjjZK8tfphJWA وعايز أدخل", "entities": [{"type": "SECRET", "start": 21, "end": 56}]}
-{"text": "خالد حسن وميرنا عبدالله حضروا الاجتماع", "entities": [{"type": "PERSON", "start": 0, "end": 8}, {"type": "PERSON", "start": 10, "end": 23}]}
-{"text": "كلمني على 012-6258-8153 لو في أي حاجة", "entities": [{"type": "PHONE", "start": 10, "end": 23}]}
-{"text": "My card number is 5099-7700-8860-0845 and my IBAN is EG234086211823398454615679334", "entities": [{"type": "CARD", "start": 18, "end": 37}, {"type": "IBAN", "start": 53, "end": 82}]}
-{"text": "ابعت الرد على nour83@yahoo.com وخلي عمر عبدالعزيز عبدالعزيز يراجعه", "entities": [{"type": "EMAIL", "start": 14, "end": 30}, {"type": "PERSON", "start": 36, "end": 59}]}
-{"text": "الرقم القومي للمريض 30409231867737", "entities": [{"type": "NID", "start": 20, "end": 34}]}
-{"text": "عايز أعرف الفرق بين الخطة الشهرية والسنوية", "entities": []}
-{"text": "الإعداد اللي عندي هو sk-GMBgYSh2PP4XJU3nBC4oAv0DzAUguBuQ وعايز أدخل", "entities": [{"type": "SECRET", "start": 21, "end": 56}]}
-{"text": "Please summarize the complaint from Khaled Mostafa, phone ٠١٠٠٨٥٨٩٩٤٤", "entities": [{"type": "PERSON", "start": 36, "end": 50}, {"type": "PHONE", "start": 58, "end": 69}]}
-{"text": "Here is my config: password: iNBOBzB9Ey", "entities": [{"type": "SECRET", "start": 19, "end": 39}]}
-{"text": "The meeting is at 5 pm in room 12", "entities": []}
-{"text": "Please write a summary of the quarterly report", "entities": []}
-{"text": "Here is my config: password: fryiAmP4ZH", "entities": [{"type": "SECRET", "start": 19, "end": 39}]}
-{"text": "بيانات العميل: مازن علي إبراهيم - 3010 4280 7647 52 - omar.hassan4@gmail.com", "entities": [{"type": "PERSON", "start": 15, "end": 31}, {"type": "NID", "start": 34, "end": 51}, {"type": "EMAIL", "start": 54, "end": 76}]}
-{"text": "Please summarize the complaint from Ahmed Mohamed, phone 012 3114 2626", "entities": [{"type": "PERSON", "start": 36, "end": 49}, {"type": "PHONE", "start": 57, "end": 70}]}
-{"text": "المواطن نيرة سليمان بيشتكي من تأخر الطلب، كلمه على 01030673830", "entities": [{"type": "PERSON", "start": 8, "end": 19}, {"type": "PHONE", "start": 51, "end": 62}]}
-{"text": "ابعت الرد على nour@gmail.com وخلي ريم حسن يراجعه", "entities": [{"type": "EMAIL", "start": 14, "end": 28}, {"type": "PERSON", "start": 34, "end": 41}]}
-{"text": "ابعت الرد على khaled@outlook.com وخلي لمياء محمد يراجعه", "entities": [{"type": "EMAIL", "start": 14, "end": 32}, {"type": "PERSON", "start": 38, "end": 48}]}
-{"text": "الرقم القومي للمريض 30005230657473", "entities": [{"type": "NID", "start": 20, "end": 34}]}
-{"text": "الاجتماع يوم 20 يناير 2024 الساعة 10", "entities": []}
-{"text": "Here is my config: sk-wIyg1EY3KPWRokCeZ2csbuq8gevk4ykU", "entities": [{"type": "SECRET", "start": 19, "end": 54}]}
-{"text": "الإعداد اللي عندي هو sk-hic8ctFhgp4IiyDxQ8VS8IALVUj4APg1 وعايز أدخل", "entities": [{"type": "SECRET", "start": 21, "end": 56}]}
-{"text": "حسابي البنكي EG343749894134352408240084271 ومحتاج أراجع الحركات", "entities": [{"type": "IBAN", "start": 13, "end": 42}]}
-{"text": "Send the invoice to mona@gmail.com for Sara Ibrahim", "entities": [{"type": "EMAIL", "start": 20, "end": 34}, {"type": "PERSON", "start": 39, "end": 51}]}
-{"text": "بيانات العميل: جيهان عبدالله عبدالله - 2760 8042 8572 62 - khaled769@company.com.eg", "entities": [{"type": "PERSON", "start": 15, "end": 36}, {"type": "NID", "start": 39, "end": 56}, {"type": "EMAIL", "start": 59, "end": 83}]}
-{"text": "الموظفة بهاء حسن رقمها 015-5469-1373 وإيميلها nour850@yahoo.com", "entities": [{"type": "PERSON", "start": 8, "end": 16}, {"type": "PHONE", "start": 23, "end": 36}, {"type": "EMAIL", "start": 46, "end": 63}]}
-{"text": "رقم الشحنة 123456789012 وصل المخزن", "entities": []}
-{"text": "الإعداد اللي عندي هو sk-kDa9U4UqGWlG6g3Ot1OGMmjxWkI9X7H6 وعايز أدخل", "entities": [{"type": "SECRET", "start": 21, "end": 56}]}
-{"text": "منى علي وبسمة فتحي حضروا الاجتماع", "entities": [{"type": "PERSON", "start": 0, "end": 7}, {"type": "PERSON", "start": 9, "end": 18}]}
-{"text": "ابعت الرد على khaled01@outlook.com وخلي بهاء علي يراجعه", "entities": [{"type": "EMAIL", "start": 14, "end": 34}, {"type": "PERSON", "start": 40, "end": 48}]}
-{"text": "حلل شكوى ميرنا سليمان، رقمه القومي 2551 1140 9720 46، وتليفونه 011-7556-4641", "entities": [{"type": "PERSON", "start": 9, "end": 21}, {"type": "NID", "start": 35, "end": 52}, {"type": "PHONE", "start": 63, "end": 76}]}
-{"text": "بيانات العميل: لمياء عبدالعزيز - 30806123044431 - omar.hassan@yahoo.com", "entities": [{"type": "PERSON", "start": 15, "end": 30}, {"type": "NID", "start": 33, "end": 47}, {"type": "EMAIL", "start": 50, "end": 71}]}
-{"text": "الموظفة لمياء إبراهيم رقمها ٠١١٦٣٨٥٤٦٧٨ وإيميلها omar.hassan45@outlook.com", "entities": [{"type": "PERSON", "start": 8, "end": 21}, {"type": "PHONE", "start": 28, "end": 39}, {"type": "EMAIL", "start": 49, "end": 74}]}
-{"text": "كلمني على +201142836440 لو في أي حاجة", "entities": [{"type": "PHONE", "start": 10, "end": 23}]}
-{"text": "Please write a summary of the quarterly report", "entities": []}
-{"text": "حلل شكوى نور مصطفى عبدالله، رقمه القومي 30301080617182، وتليفونه ٠١٥٨٢٤٨٩٦٣٨", "entities": [{"type": "PERSON", "start": 9, "end": 26}, {"type": "NID", "start": 40, "end": 54}, {"type": "PHONE", "start": 65, "end": 76}]}
-{"text": "Please summarize the complaint from Omar Hassan, phone 01090974395", "entities": [{"type": "PERSON", "start": 36, "end": 47}, {"type": "PHONE", "start": 55, "end": 66}]}
-{"text": "الاجتماع يوم 20 يناير 2024 الساعة 10", "entities": []}
-{"text": "ابعت الرد على khaled18@gmail.com وخلي حمزة إبراهيم يراجعه", "entities": [{"type": "EMAIL", "start": 14, "end": 32}, {"type": "PERSON", "start": 38, "end": 50}]}
-{"text": "الإعداد اللي عندي هو كلمة السر: XiWqsuhaF وعايز أدخل", "entities": [{"type": "SECRET", "start": 21, "end": 41}]}
-{"text": "تم التحويل على البطاقة 5758416169284511 النهاردة", "entities": [{"type": "CARD", "start": 23, "end": 39}]}
-{"text": "المواطن عمر مصطفى بيشتكي من تأخر الطلب، كلمه على 010 6846 0223", "entities": [{"type": "PERSON", "start": 8, "end": 17}, {"type": "PHONE", "start": 49, "end": 62}]}
-{"text": "ابعت الرد على nour329@company.com.eg وخلي نور علي عبدالعزيز يراجعه", "entities": [{"type": "EMAIL", "start": 14, "end": 36}, {"type": "PERSON", "start": 42, "end": 59}]}
-{"text": "اسمه بسمة إبراهيم وساكن في القاهرة", "entities": [{"type": "PERSON", "start": 5, "end": 17}]}
-{"text": "Please summarize the complaint from Mona Ali, phone +201502895171", "entities": [{"type": "PERSON", "start": 36, "end": 44}, {"type": "PHONE", "start": 52, "end": 65}]}
-{"text": "Here is my config: كلمة السر: uyr0Yzxh7", "entities": [{"type": "SECRET", "start": 19, "end": 39}]}
-{"text": "الإعداد اللي عندي هو كلمة السر: DxLFXXmU5 وعايز أدخل", "entities": [{"type": "SECRET", "start": 21, "end": 41}]}
-{"text": "حلل شكوى إبراهيم فتحي، رقمه القومي 2551 0202 0883 75، وتليفونه ٠١٠٣٧٥٨٩٩٧٥", "entities": [{"type": "PERSON", "start": 9, "end": 21}, {"type": "NID", "start": 35, "end": 52}, {"type": "PHONE", "start": 63, "end": 74}]}
-{"text": "تم التحويل على البطاقة 4219-6937-9237-4747 النهاردة", "entities": [{"type": "CARD", "start": 23, "end": 42}]}
-{"text": "Here is my config: password: KhrXI0xI0W", "entities": [{"type": "SECRET", "start": 19, "end": 39}]}
-{"text": "Send the invoice to ahmed97@company.com.eg for Ahmed Mohamed", "entities": [{"type": "EMAIL", "start": 20, "end": 42}, {"type": "PERSON", "start": 47, "end": 60}]}
-{"text": "الإعداد اللي عندي هو sk-oIpt9ZYE51mxR8KCDXsXyGHA9k0mZMi3 وعايز أدخل", "entities": [{"type": "SECRET", "start": 21, "end": 56}]}
-{"text": "رقم الطلب 1234567890 بتاع الشحنة", "entities": []}
-{"text": "المبلغ المطلوب 5000 جنيه والباقي 12000", "entities": []}
-{"text": "مازن علي فتحي وأحمد إبراهيم علي حضروا الاجتماع", "entities": [{"type": "PERSON", "start": 0, "end": 13}, {"type": "PERSON", "start": 15, "end": 31}]}
-{"text": "الاجتماع يوم 20 يناير 2024 الساعة 10", "entities": []}
-{"text": "الموظفة بسمة السيد رقمها 012 0858 8770 وإيميلها nour5@gmail.com", "entities": [{"type": "PERSON", "start": 8, "end": 18}, {"type": "PHONE", "start": 25, "end": 38}, {"type": "EMAIL", "start": 48, "end": 63}]}
-{"text": "كريم السيد ويوسف عبدالعزيز حضروا الاجتماع", "entities": [{"type": "PERSON", "start": 0, "end": 10}, {"type": "PERSON", "start": 12, "end": 26}]}
-{"text": "رقم الطلب 1234567890 بتاع الشحنة", "entities": []}
-{"text": "اسمه أحمد فتحي وساكن في القاهرة", "entities": [{"type": "PERSON", "start": 5, "end": 14}]}
-{"text": "اكتبلي ملخص عن تاريخ مصر القديمة", "entities": []}
-{"text": "The meeting is at 5 pm in room 12", "entities": []}
-{"text": "محمود مصطفى وبسمة علي حضروا الاجتماع", "entities": [{"type": "PERSON", "start": 0, "end": 11}, {"type": "PERSON", "start": 13, "end": 21}]}
-{"text": "Please summarize the complaint from Khaled Mostafa, phone 01248709986", "entities": [{"type": "PERSON", "start": 36, "end": 50}, {"type": "PHONE", "start": 58, "end": 69}]}
-{"text": "الاجتماع يوم 20 يناير 2024 الساعة 10", "entities": []}
-{"text": "كلمني على 015 3875 7177 لو في أي حاجة", "entities": [{"type": "PHONE", "start": 10, "end": 23}]}
-{"text": "الموظفة إيمان عبدالله رقمها 011 4991 2513 وإيميلها ahmed5@yahoo.com", "entities": [{"type": "PERSON", "start": 8, "end": 21}, {"type": "PHONE", "start": 28, "end": 41}, {"type": "EMAIL", "start": 51, "end": 67}]}
-{"text": "Order number 123456789012 shipped yesterday", "entities": []}
-{"text": "الطقس النهاردة حلو ونور الشمس جميلة", "entities": []}
-{"text": "Please write a summary of the quarterly report", "entities": []}
-{"text": "ريم فتحي وميرنا فتحي حضروا الاجتماع", "entities": [{"type": "PERSON", "start": 0, "end": 8}, {"type": "PERSON", "start": 10, "end": 20}]}
-{"text": "حسابي البنكي EG660756263689702838578652785 ومحتاج أراجع الحركات", "entities": [{"type": "IBAN", "start": 13, "end": 42}]}
-{"text": "My card number is 5625-7532-6033-2307 and my IBAN is EG318215064890901001676184723", "entities": [{"type": "CARD", "start": 18, "end": 37}, {"type": "IBAN", "start": 53, "end": 82}]}
-{"text": "حلل شكوى شروق عبدالله إبراهيم، رقمه القومي 30406091880831، وتليفونه 015 7837 7701", "entities": [{"type": "PERSON", "start": 9, "end": 29}, {"type": "NID", "start": 43, "end": 57}, {"type": "PHONE", "start": 68, "end": 81}]}
-{"text": "اكتبلي ملخص عن تاريخ مصر القديمة", "entities": []}
-{"text": "الرقم القومي للمريض 30511250401701", "entities": [{"type": "NID", "start": 20, "end": 34}]}
-{"text": "Here is my config: AKIAAF3WE8ZN1N5RUSV9", "entities": [{"type": "SECRET", "start": 19, "end": 39}]}
-{"text": "ابعت الرد على khaled0@yahoo.com وخلي نيرة مصطفى يراجعه", "entities": [{"type": "EMAIL", "start": 14, "end": 31}, {"type": "PERSON", "start": 37, "end": 47}]}
-{"text": "الموظفة ياسين عبدالعزيز رقمها ٠١٠٣٣٦١٣٨٦١ وإيميلها nour0@outlook.com", "entities": [{"type": "PERSON", "start": 8, "end": 23}, {"type": "PHONE", "start": 30, "end": 41}, {"type": "EMAIL", "start": 51, "end": 68}]}
-{"text": "عايز أعرف الفرق بين الخطة الشهرية والسنوية", "entities": []}
-{"text": "نص عادي مفيهوش حاجة", "entities": []}
-{"text": "اسمه بهاء محمد عبدالله وساكن في القاهرة", "entities": [{"type": "PERSON", "start": 5, "end": 22}]}
-{"text": "My card number is 5687833918785190 and my IBAN is EG04 0883 9822 5871 3971 8707 2867 9", "entities": [{"type": "CARD", "start": 18, "end": 34}, {"type": "IBAN", "start": 50, "end": 86}]}
-{"text": "Send the invoice to omar.hassan0@outlook.com for Mona Ali", "entities": [{"type": "EMAIL", "start": 20, "end": 44}, {"type": "PERSON", "start": 49, "end": 57}]}
-{"text": "المواطن مازن عبدالعزيز بيشتكي من تأخر الطلب، كلمه على ٠١٥٧٠٣٤٨٢٤٧", "entities": [{"type": "PERSON", "start": 8, "end": 22}, {"type": "PHONE", "start": 54, "end": 65}]}
-{"text": "بيانات العميل: يوسف سليمان - 30601102761839 - nour224@company.com.eg", "entities": [{"type": "PERSON", "start": 15, "end": 26}, {"type": "NID", "start": 29, "end": 43}, {"type": "EMAIL", "start": 46, "end": 68}]}
-{"text": "رقم الطلب 1234567890 بتاع الشحنة", "entities": []}
-{"text": "بيانات العميل: تامر إبراهيم - 30807201032260 - nour63@company.com.eg", "entities": [{"type": "PERSON", "start": 15, "end": 27}, {"type": "NID", "start": 30, "end": 44}, {"type": "EMAIL", "start": 47, "end": 68}]}
-{"text": "كلمني على 01126752895 لو في أي حاجة", "entities": [{"type": "PHONE", "start": 10, "end": 21}]}
-{"text": "حسابي البنكي EG65 1032 4171 4677 4186 2565 2704 7 ومحتاج أراجع الحركات", "entities": [{"type": "IBAN", "start": 13, "end": 49}]}
-{"text": "اسمه شروق فتحي مصطفى وساكن في القاهرة", "entities": [{"type": "PERSON", "start": 5, "end": 20}]}
-{"text": "الإعداد اللي عندي هو password: roIskXDKVX وعايز أدخل", "entities": [{"type": "SECRET", "start": 21, "end": 41}]}
-{"text": "حلل شكوى سارة فتحي، رقمه القومي 3091 0230 9618 91، وتليفونه 010 1739 3483", "entities": [{"type": "PERSON", "start": 9, "end": 18}, {"type": "NID", "start": 32, "end": 49}, {"type": "PHONE", "start": 60, "end": 73}]}
-{"text": "تم التحويل على البطاقة 4170 4303 0548 6875 النهاردة", "entities": [{"type": "CARD", "start": 23, "end": 42}]}
-{"text": "كلمني على 01142786801 لو في أي حاجة", "entities": [{"type": "PHONE", "start": 10, "end": 21}]}
-{"text": "حسابي البنكي EG859690784473647102767735925 ومحتاج أراجع الحركات", "entities": [{"type": "IBAN", "start": 13, "end": 42}]}
-{"text": "بيانات العميل: وليد سليمان - 3040 5191 8812 60 - nour2@yahoo.com", "entities": [{"type": "PERSON", "start": 15, "end": 26}, {"type": "NID", "start": 29, "end": 46}, {"type": "EMAIL", "start": 49, "end": 64}]}
-{"text": "Here is my config: password: RXia9J7kAP", "entities": [{"type": "SECRET", "start": 19, "end": 39}]}
-{"text": "Send the invoice to sara_ali@outlook.com for Sara Ibrahim", "entities": [{"type": "EMAIL", "start": 20, "end": 40}, {"type": "PERSON", "start": 45, "end": 57}]}
-{"text": "الرقم القومي للمريض 2921 0242 2900 10", "entities": [{"type": "NID", "start": 20, "end": 37}]}
-{"text": "المواطن ميرنا عبدالله بيشتكي من تأخر الطلب، كلمه على 010-7450-5444", "entities": [{"type": "PERSON", "start": 8, "end": 21}, {"type": "PHONE", "start": 53, "end": 66}]}
-{"text": "Here is my config: sk-6JhqXqTCnNsS6Fmhi2eCl5TCfZR92uQw", "entities": [{"type": "SECRET", "start": 19, "end": 54}]}
-{"text": "حلل شكوى سارة علي، رقمه القومي 26602041044935، وتليفونه 01287401640", "entities": [{"type": "PERSON", "start": 9, "end": 17}, {"type": "NID", "start": 31, "end": 45}, {"type": "PHONE", "start": 56, "end": 67}]}
-{"text": "Send the invoice to nour721@gmail.com for Mona Ali", "entities": [{"type": "EMAIL", "start": 20, "end": 37}, {"type": "PERSON", "start": 42, "end": 50}]}
-{"text": "Send the invoice to mona9@gmail.com for Ahmed Mohamed", "entities": [{"type": "EMAIL", "start": 20, "end": 35}, {"type": "PERSON", "start": 40, "end": 53}]}
-{"text": "ابعت الرد على sara_ali@company.com.eg وخلي كريم عبدالعزيز عبدالعزيز يراجعه", "entities": [{"type": "EMAIL", "start": 14, "end": 37}, {"type": "PERSON", "start": 43, "end": 67}]}
-{"text": "عايز أعرف الفرق بين الخطة الشهرية والسنوية", "entities": []}
-{"text": "اسمه محمود عبدالله وساكن في القاهرة", "entities": [{"type": "PERSON", "start": 5, "end": 18}]}
-{"text": "الرقم القومي للمريض 30110221054629", "entities": [{"type": "NID", "start": 20, "end": 34}]}
-{"text": "اسمه ميرنا سليمان إبراهيم وساكن في القاهرة", "entities": [{"type": "PERSON", "start": 5, "end": 25}]}
-{"text": "مصطفى إبراهيم وبسمة عبدالله حضروا الاجتماع", "entities": [{"type": "PERSON", "start": 0, "end": 13}, {"type": "PERSON", "start": 15, "end": 27}]}
-{"text": "كلمني على +201112499856 لو في أي حاجة", "entities": [{"type": "PHONE", "start": 10, "end": 23}]}
-{"text": "حلل شكوى محمود عبدالعزيز عبدالله، رقمه القومي 27009070203354، وتليفونه 010 6894 2104", "entities": [{"type": "PERSON", "start": 9, "end": 32}, {"type": "NID", "start": 46, "end": 60}, {"type": "PHONE", "start": 71, "end": 84}]}
-{"text": "بيانات العميل: عمر فتحي - ٢٧٧٠١١٥٠٥٥٩٦٩٦ - omar.hassan@outlook.com", "entities": [{"type": "PERSON", "start": 15, "end": 23}, {"type": "NID", "start": 26, "end": 40}, {"type": "EMAIL", "start": 43, "end": 66}]}
-{"text": "Please write a summary of the quarterly report", "entities": []}
-{"text": "My card number is 5470 1687 3395 0047 and my IBAN is EG289748016245650609835841687", "entities": [{"type": "CARD", "start": 18, "end": 37}, {"type": "IBAN", "start": 53, "end": 82}]}
-{"text": "تم التحويل على البطاقة 4276483503056415 النهاردة", "entities": [{"type": "CARD", "start": 23, "end": 39}]}
-{"text": "الإعداد اللي عندي هو AKIA0ZYCMVO84W6TK9LS وعايز أدخل", "entities": [{"type": "SECRET", "start": 21, "end": 41}]}
-{"text": "المواطن نيرة عبدالعزيز فتحي بيشتكي من تأخر الطلب، كلمه على 01034074517", "entities": [{"type": "PERSON", "start": 8, "end": 27}, {"type": "PHONE", "start": 59, "end": 70}]}
-{"text": "ابعت الرد على omar.hassan@yahoo.com وخلي عبدالرحمن عبدالعزيز يراجعه", "entities": [{"type": "EMAIL", "start": 14, "end": 35}, {"type": "PERSON", "start": 41, "end": 60}]}
-{"text": "الإعداد اللي عندي هو sk-eRo7qYYOLQZ7mBhIoPj6r0jedkYtMV0K وعايز أدخل", "entities": [{"type": "SECRET", "start": 21, "end": 56}]}
+{"text": "ابعت الرد على omar.hassan@outlook.com وخلي منى السيد يراجعه", "entities": [{"type": "EMAIL", "start": 14, "end": 37}, {"type": "PERSON", "start": 43, "end": 52}]}
+{"text": "الدخول من الرابط https://app.service.org/gyhvyt بعد الظهر", "entities": [{"type": "URL", "start": 17, "end": 47}]}
+{"text": "جواز السفر رقم C86926179 ينتهي السنة الجاية", "entities": [{"type": "PASSPORT", "start": 15, "end": 24}]}
+{"text": "السيرفر على 250.229.34.124 واللوحة على https://www.example.gov.eg/nobciu", "entities": [{"type": "IP", "start": 12, "end": 26}, {"type": "URL", "start": 39, "end": 72}]}
+{"text": "Send the invoice to omar.hassan22@company.com.eg for Ahmed Mohamed", "entities": [{"type": "EMAIL", "start": 20, "end": 48}, {"type": "PERSON", "start": 53, "end": 66}]}
+{"text": "رقم الملف الطبي 2698485 للمريض تامر إبراهيم السيد", "entities": [{"type": "MRN", "start": 16, "end": 23}, {"type": "PERSON", "start": 31, "end": 49}]}
 {"text": "كلمني على 01150074329 لو في أي حاجة", "entities": [{"type": "PHONE", "start": 10, "end": 21}]}
-{"text": "الموظفة لمياء علي رقمها 01254443283 وإيميلها khaled520@outlook.com", "entities": [{"type": "PERSON", "start": 8, "end": 17}, {"type": "PHONE", "start": 24, "end": 35}, {"type": "EMAIL", "start": 45, "end": 66}]}
-{"text": "ابعت الرد على khaled@company.com.eg وخلي لمياء محمد يراجعه", "entities": [{"type": "EMAIL", "start": 14, "end": 35}, {"type": "PERSON", "start": 41, "end": 51}]}
-{"text": "حسابي البنكي EG789005329318393352904228421 ومحتاج أراجع الحركات", "entities": [{"type": "IBAN", "start": 13, "end": 42}]}
-{"text": "اسمه بهاء السيد وساكن في القاهرة", "entities": [{"type": "PERSON", "start": 5, "end": 15}]}
-{"text": "Please write a summary of the quarterly report", "entities": []}
-{"text": "الرقم القومي للمريض 28101122478291", "entities": [{"type": "NID", "start": 20, "end": 34}]}
-{"text": "Send the invoice to omar.hassan7@gmail.com for Ahmed Mohamed", "entities": [{"type": "EMAIL", "start": 20, "end": 42}, {"type": "PERSON", "start": 47, "end": 60}]}
-{"text": "اسمه تامر سليمان وساكن في القاهرة", "entities": [{"type": "PERSON", "start": 5, "end": 16}]}
-{"text": "حسابي البنكي EG45 2731 5851 4936 8998 0940 2445 5 ومحتاج أراجع الحركات", "entities": [{"type": "IBAN", "start": 13, "end": 49}]}
+{"text": "تليفون المكتب 032474517 داخلي 12", "entities": [{"type": "LANDLINE", "start": 14, "end": 23}]}
+{"text": "الموظفة شروق حسن رقمها 010 3552 1570 وإيميلها mona1@company.com.eg", "entities": [{"type": "PERSON", "start": 8, "end": 16}, {"type": "PHONE", "start": 23, "end": 36}, {"type": "EMAIL", "start": 46, "end": 66}]}
+{"text": "لوحة العربية ر ص ه 8982 اتسرقت امبارح", "entities": [{"type": "CAR_PLATE", "start": 13, "end": 23}]}
+{"text": "اكتبلي ملخص عن تاريخ مصر القديمة", "entities": []}
+{"text": "كلمني على 01518537474 لو في أي حاجة", "entities": [{"type": "PHONE", "start": 10, "end": 21}]}
+{"text": "البطاقة الضريبية 627-570-596 للشركة", "entities": [{"type": "TAX_ID", "start": 17, "end": 28}]}
+{"text": "الموظفة مصطفى السيد رقمها +201532595327 وإيميلها sara_ali470@gmail.com", "entities": [{"type": "PERSON", "start": 8, "end": 19}, {"type": "PHONE", "start": 26, "end": 39}, {"type": "EMAIL", "start": 49, "end": 70}]}
+{"text": "passport no: A34191825 for Omar Hassan", "entities": [{"type": "PASSPORT", "start": 13, "end": 22}, {"type": "PERSON", "start": 27, "end": 38}]}
 {"text": "The meeting is at 5 pm in room 12", "entities": []}
-{"text": "اسمه وليد سليمان علي وساكن في القاهرة", "entities": [{"type": "PERSON", "start": 5, "end": 20}]}
-{"text": "Send the invoice to khaled829@yahoo.com for Mona Ali", "entities": [{"type": "EMAIL", "start": 20, "end": 39}, {"type": "PERSON", "start": 44, "end": 52}]}
-{"text": "الإعداد اللي عندي هو AKIA9NMNSWIL68UHW940 وعايز أدخل", "entities": [{"type": "SECRET", "start": 21, "end": 41}]}
-{"text": "وليد حسن سليمان وسيف إبراهيم عبدالعزيز حضروا الاجتماع", "entities": [{"type": "PERSON", "start": 0, "end": 15}, {"type": "PERSON", "start": 17, "end": 38}]}
-{"text": "المواطن محمد السيد مصطفى بيشتكي من تأخر الطلب، كلمه على 01159893347", "entities": [{"type": "PERSON", "start": 8, "end": 24}, {"type": "PHONE", "start": 56, "end": 67}]}
-{"text": "ابعت الرد على sara_ali43@company.com.eg وخلي سيف السيد يراجعه", "entities": [{"type": "EMAIL", "start": 14, "end": 39}, {"type": "PERSON", "start": 45, "end": 54}]}
-{"text": "كلمني على 01247962757 لو في أي حاجة", "entities": [{"type": "PHONE", "start": 10, "end": 21}]}
+{"text": "My card number is 4151070296670666 and my IBAN is EG24 5324 4720 9993 4768 7014 6263 8", "entities": [{"type": "CARD", "start": 18, "end": 34}, {"type": "IBAN", "start": 50, "end": 86}]}
+{"text": "جواز السفر رقم C83863840 ينتهي السنة الجاية", "entities": [{"type": "PASSPORT", "start": 15, "end": 24}]}
 {"text": "المبلغ المطلوب 5000 جنيه والباقي 12000", "entities": []}
-{"text": "عمر مصطفى وآية محمد حضروا الاجتماع", "entities": [{"type": "PERSON", "start": 0, "end": 9}, {"type": "PERSON", "start": 11, "end": 19}]}
-{"text": "تم التحويل على البطاقة 4268-4245-0882-1007 النهاردة", "entities": [{"type": "CARD", "start": 23, "end": 42}]}
-{"text": "Please summarize the complaint from Khaled Mostafa, phone 01043536822", "entities": [{"type": "PERSON", "start": 36, "end": 50}, {"type": "PHONE", "start": 58, "end": 69}]}
+{"text": "الموظفة محمود محمد رقمها ٠١٥٨٨١٤٣٥٣٦ وإيميلها khaled2@yahoo.com", "entities": [{"type": "PERSON", "start": 8, "end": 18}, {"type": "PHONE", "start": 25, "end": 36}, {"type": "EMAIL", "start": 46, "end": 63}]}
+{"text": "حلل شكوى يوسف إبراهيم، رقمه القومي ٢٩٨١١٢٧١٥٩٠٢٧٨، وتليفونه 012 2967 1756", "entities": [{"type": "PERSON", "start": 9, "end": 21}, {"type": "NID", "start": 35, "end": 49}, {"type": "PHONE", "start": 60, "end": 73}]}
+{"text": "حسابي البنكي EG189596292330958498254494812 ومحتاج أراجع الحركات", "entities": [{"type": "IBAN", "start": 13, "end": 42}]}
+{"text": "Please summarize the complaint from Sara Ibrahim, phone 01502462996", "entities": [{"type": "PERSON", "start": 36, "end": 48}, {"type": "PHONE", "start": 56, "end": 67}]}
+{"text": "حلل شكوى تامر مصطفى سليمان، رقمه القومي ٢٨٣١١١٥٠١٠٥١٦٢، وتليفونه 01036111554", "entities": [{"type": "PERSON", "start": 9, "end": 26}, {"type": "NID", "start": 40, "end": 54}, {"type": "PHONE", "start": 65, "end": 76}]}
+{"text": "Here is my config: AKIAILU2DWA5IMY96505", "entities": [{"type": "SECRET", "start": 19, "end": 39}]}
+{"text": "بيانات العميل: هبة عبدالعزيز - 2621 0171 9800 02 - sara_ali298@yahoo.com", "entities": [{"type": "PERSON", "start": 15, "end": 28}, {"type": "NID", "start": 31, "end": 48}, {"type": "EMAIL", "start": 51, "end": 72}]}
+{"text": "رقم الشحنة 123456789012 وصل المخزن", "entities": []}
+{"text": "قضية رقم 9447 لسنة 2018 متأجلة للأسبوع الجاي", "entities": [{"type": "CASE_NO", "start": 9, "end": 23}]}
+{"text": "جواز السفر رقم B69380118 ينتهي السنة الجاية", "entities": [{"type": "PASSPORT", "start": 15, "end": 24}]}
+{"text": "سيف السيد وشروق إبراهيم علي حضروا الاجتماع", "entities": [{"type": "PERSON", "start": 0, "end": 9}, {"type": "PERSON", "start": 11, "end": 27}]}
+{"text": "جواز السفر رقم B38983640 ينتهي السنة الجاية", "entities": [{"type": "PASSPORT", "start": 15, "end": 24}]}
+{"text": "ابعت الرد على khaled@company.com.eg وخلي لمياء محمد يراجعه", "entities": [{"type": "EMAIL", "start": 14, "end": 35}, {"type": "PERSON", "start": 41, "end": 51}]}
+{"text": "رقم الطلب 1234567890 بتاع الشحنة", "entities": []}
+{"text": "الموظفة محمود مصطفى رقمها 01030673830 وإيميلها khaled39@company.com.eg", "entities": [{"type": "PERSON", "start": 8, "end": 19}, {"type": "PHONE", "start": 26, "end": 37}, {"type": "EMAIL", "start": 47, "end": 70}]}
+{"text": "كان عندنا امل كبير في المشروع", "entities": []}
+{"text": "حلل شكوى حمزة عبدالله، رقمه القومي ٣١٠١٢٢٦١٤٤٢١٦٠، وتليفونه 011-3754-3303", "entities": [{"type": "PERSON", "start": 9, "end": 21}, {"type": "NID", "start": 35, "end": 49}, {"type": "PHONE", "start": 60, "end": 73}]}
+{"text": "ابعت الرد على nour329@company.com.eg وخلي نور علي عبدالعزيز يراجعه", "entities": [{"type": "EMAIL", "start": 14, "end": 36}, {"type": "PERSON", "start": 42, "end": 59}]}
+{"text": "رقم الشحنة 123456789012 وصل المخزن", "entities": []}
+{"text": "اسمه كريم فتحي وساكن في القاهرة", "entities": [{"type": "PERSON", "start": 5, "end": 14}]}
+{"text": "بيانات العميل: آية علي - 2770 9253 5998 09 - ahmed4@company.com.eg", "entities": [{"type": "PERSON", "start": 15, "end": 22}, {"type": "NID", "start": 25, "end": 42}, {"type": "EMAIL", "start": 45, "end": 66}]}
+{"text": "الرقم القومي للمريض 2690 9132 8528 16", "entities": [{"type": "NID", "start": 20, "end": 37}]}
+{"text": "البطاقة الضريبية 083863794 للشركة", "entities": [{"type": "TAX_ID", "start": 17, "end": 26}]}
+{"text": "Send the invoice to nour6@outlook.com for Ahmed Mohamed", "entities": [{"type": "EMAIL", "start": 20, "end": 37}, {"type": "PERSON", "start": 42, "end": 55}]}
+{"text": "رقم الملف الطبي 16724342 للمريض جيهان فتحي سليمان", "entities": [{"type": "MRN", "start": 16, "end": 24}, {"type": "PERSON", "start": 32, "end": 49}]}
+{"text": "الإعداد اللي عندي هو AKIAWROM3ZAQL06G9E6S وعايز أدخل", "entities": [{"type": "SECRET", "start": 21, "end": 41}]}
+{"text": "حسابي البنكي EG85 5348 7401 6400 5242 7868 0112 8 ومحتاج أراجع الحركات", "entities": [{"type": "IBAN", "start": 13, "end": 49}]}
+{"text": "Please summarize the complaint from Ahmed Mohamed, phone +201199091699", "entities": [{"type": "PERSON", "start": 36, "end": 49}, {"type": "PHONE", "start": 57, "end": 70}]}
+{"text": "اسمه وليد سليمان علي وساكن في القاهرة", "entities": [{"type": "PERSON", "start": 5, "end": 20}]}
+{"text": "المواطن ميرنا سليمان بيشتكي من تأخر الطلب، كلمه على 015-2050-6149", "entities": [{"type": "PERSON", "start": 8, "end": 20}, {"type": "PHONE", "start": 52, "end": 65}]}
+{"text": "المواطن أسامة مصطفى علي بيشتكي من تأخر الطلب، كلمه على 01571902294", "entities": [{"type": "PERSON", "start": 8, "end": 23}, {"type": "PHONE", "start": 55, "end": 66}]}
+{"text": "جواز السفر رقم A93745299 ينتهي السنة الجاية", "entities": [{"type": "PASSPORT", "start": 15, "end": 24}]}
+{"text": "حسابي البنكي EG44 8425 1354 2784 9808 4124 1182 4 ومحتاج أراجع الحركات", "entities": [{"type": "IBAN", "start": 13, "end": 49}]}
+{"text": "My card number is 4512046187234600 and my IBAN is EG023673037183764520881474350", "entities": [{"type": "CARD", "start": 18, "end": 34}, {"type": "IBAN", "start": 50, "end": 79}]}
+{"text": "اسمه ريم سليمان وساكن في القاهرة", "entities": [{"type": "PERSON", "start": 5, "end": 15}]}
+{"text": "الخطة تتكون من 3 مراحل و 14 نشاط", "entities": []}
+{"text": "تم التحويل على البطاقة 4968 5621 8501 6319 النهاردة", "entities": [{"type": "CARD", "start": 23, "end": 42}]}
+{"text": "جواز السفر رقم C25192546 ينتهي السنة الجاية", "entities": [{"type": "PASSPORT", "start": 15, "end": 24}]}
+{"text": "البطاقة الضريبية 993-867-749 للشركة", "entities": [{"type": "TAX_ID", "start": 17, "end": 28}]}
+{"text": "Order number 123456789012 shipped yesterday", "entities": []}
+{"text": "الدخول من الرابط https://www.company.com/croalg بعد الظهر", "entities": [{"type": "URL", "start": 17, "end": 47}]}
+{"text": "اسمه محمد محمد وساكن في القاهرة", "entities": [{"type": "PERSON", "start": 5, "end": 14}]}
+{"text": "رقم التسجيل الضريبي 793564651 والسجل التجاري 8280737", "entities": [{"type": "TAX_ID", "start": 20, "end": 29}, {"type": "COMMERCIAL_REG", "start": 45, "end": 52}]}
+{"text": "تم التحويل على البطاقة 5286692966278283 النهاردة", "entities": [{"type": "CARD", "start": 23, "end": 39}]}
+{"text": "Here is my config: sk-P4ZkhiSUd82kgA6LEZKRClNyXwNb3R41", "entities": [{"type": "SECRET", "start": 19, "end": 54}]}
+{"text": "الرقم القومي للمريض 3101 0091 5869 59", "entities": [{"type": "NID", "start": 20, "end": 37}]}
+{"text": "جواز السفر رقم C20643611 ينتهي السنة الجاية", "entities": [{"type": "PASSPORT", "start": 15, "end": 24}]}
+{"text": "اتصل بالفرع على 0504956213 أو على ٠١٥٢١٣٨٦٥٨٩", "entities": [{"type": "LANDLINE", "start": 16, "end": 26}, {"type": "PHONE", "start": 34, "end": 45}]}
+{"text": "رقم الشحنة 123456789012 وصل المخزن", "entities": []}
+{"text": "تم التحويل على البطاقة 5030 2992 2809 2020 النهاردة", "entities": [{"type": "CARD", "start": 23, "end": 42}]}
+{"text": "لوحة العربية ع ب د 9874 اتسرقت امبارح", "entities": [{"type": "CAR_PLATE", "start": 13, "end": 23}]}
+{"text": "نور القمر ظاهر الليلة دي", "entities": []}
+{"text": "Here is my config: password: v6NmZivTl6", "entities": [{"type": "SECRET", "start": 19, "end": 39}]}
+{"text": "السيرفر على 249.118.163.171 واللوحة على https://app.company.com/czrmgn", "entities": [{"type": "IP", "start": 12, "end": 27}, {"type": "URL", "start": 40, "end": 70}]}
+{"text": "Please summarize the complaint from Khaled Mostafa, phone +201533950047", "entities": [{"type": "PERSON", "start": 36, "end": 50}, {"type": "PHONE", "start": 58, "end": 71}]}
+{"text": "السيرفر على 188.124.241.92 واللوحة على https://portal.example.gov.eg/yphcil", "entities": [{"type": "IP", "start": 12, "end": 26}, {"type": "URL", "start": 39, "end": 75}]}
+{"text": "اتصل بالفرع على 02 5867 3622 أو على 01560937966", "entities": [{"type": "LANDLINE", "start": 16, "end": 28}, {"type": "PHONE", "start": 36, "end": 47}]}
+{"text": "My card number is 5625-7532-6033-2307 and my IBAN is EG318215064890901001676184723", "entities": [{"type": "CARD", "start": 18, "end": 37}, {"type": "IBAN", "start": 53, "end": 82}]}
+{"text": "الاجتماع يوم 20 يناير 2024 الساعة 10", "entities": []}
+{"text": "الاجتماع يوم 20 يناير 2024 الساعة 10", "entities": []}
+{"text": "الرقم القومي للمريض 30805211145088", "entities": [{"type": "NID", "start": 20, "end": 34}]}
+{"text": "اتصل بالفرع على 0455365419 أو على 01218023806", "entities": [{"type": "LANDLINE", "start": 16, "end": 26}, {"type": "PHONE", "start": 34, "end": 45}]}
+{"text": "جواز السفر رقم C79080759 ينتهي السنة الجاية", "entities": [{"type": "PASSPORT", "start": 15, "end": 24}]}
+{"text": "بيانات العميل: نور فتحي - 2980 1011 1255 79 - nour@company.com.eg", "entities": [{"type": "PERSON", "start": 15, "end": 23}, {"type": "NID", "start": 26, "end": 43}, {"type": "EMAIL", "start": 46, "end": 65}]}
+{"text": "الإعداد اللي عندي هو password: ydk2KX9n2o وعايز أدخل", "entities": [{"type": "SECRET", "start": 21, "end": 41}]}
+{"text": "My card number is 5949-2995-5620-5335 and my IBAN is EG066452577754781291428341108", "entities": [{"type": "CARD", "start": 18, "end": 37}, {"type": "IBAN", "start": 53, "end": 82}]}
+{"text": "البطاقة الضريبية 996-504-773 للشركة", "entities": [{"type": "TAX_ID", "start": 17, "end": 28}]}
+{"text": "رقم الطلب 1234567890 بتاع الشحنة", "entities": []}
+{"text": "السيرفر على 136.56.97.108 واللوحة على https://www.company.com/fljxky", "entities": [{"type": "IP", "start": 12, "end": 25}, {"type": "URL", "start": 38, "end": 68}]}
+{"text": "تليفون المكتب 036543102 داخلي 12", "entities": [{"type": "LANDLINE", "start": 14, "end": 23}]}
+{"text": "الرقم الوظيفي 0062 للموظف بهاء علي", "entities": [{"type": "EMPLOYEE_ID", "start": 14, "end": 18}, {"type": "PERSON", "start": 26, "end": 34}]}
+{"text": "تليفون المكتب 0253714732 داخلي 12", "entities": [{"type": "LANDLINE", "start": 14, "end": 24}]}
+{"text": "تم التحويل على البطاقة 5990413797723695 النهاردة", "entities": [{"type": "CARD", "start": 23, "end": 39}]}
+{"text": "حسابي البنكي EG941365024916300979251327195 ومحتاج أراجع الحركات", "entities": [{"type": "IBAN", "start": 13, "end": 42}]}
+{"text": "رقم الملف الطبي 00292185 للمريض عمر عبدالله", "entities": [{"type": "MRN", "start": 16, "end": 24}, {"type": "PERSON", "start": 32, "end": 43}]}
+{"text": "قضية رقم 7621 لسنة 2019 متأجلة للأسبوع الجاي", "entities": [{"type": "CASE_NO", "start": 9, "end": 23}]}
+{"text": "My card number is 4753-5560-9320-4891 and my IBAN is EG546423536937854777252287280", "entities": [{"type": "CARD", "start": 18, "end": 37}, {"type": "IBAN", "start": 53, "end": 82}]}
+{"text": "My card number is 5043-5811-2880-1336 and my IBAN is EG45 6138 6120 7501 1024 8193 4667 6", "entities": [{"type": "CARD", "start": 18, "end": 37}, {"type": "IBAN", "start": 53, "end": 89}]}
+{"text": "Send the invoice to ahmed@outlook.com for Mona Ali", "entities": [{"type": "EMAIL", "start": 20, "end": 37}, {"type": "PERSON", "start": 42, "end": 50}]}
+{"text": "جواز السفر رقم B36887258 ينتهي السنة الجاية", "entities": [{"type": "PASSPORT", "start": 15, "end": 24}]}
+{"text": "الدخول من الرابط https://www.service.org/cekuco بعد الظهر", "entities": [{"type": "URL", "start": 17, "end": 47}]}
+{"text": "ابعت الرد على mona33@yahoo.com وخلي أحمد محمد مصطفى يراجعه", "entities": [{"type": "EMAIL", "start": 14, "end": 30}, {"type": "PERSON", "start": 36, "end": 51}]}
+{"text": "اتصل بالفرع على 031606071 أو على 01296966416", "entities": [{"type": "LANDLINE", "start": 16, "end": 25}, {"type": "PHONE", "start": 33, "end": 44}]}
+{"text": "Please summarize the complaint from Omar Hassan, phone +201136629946", "entities": [{"type": "PERSON", "start": 36, "end": 47}, {"type": "PHONE", "start": 55, "end": 68}]}
+{"text": "الرقم القومي للمريض ٢٨٣٠٧١٦٢٥٠٨٥٦٢", "entities": [{"type": "NID", "start": 20, "end": 34}]}
+{"text": "كلمني على 01089935889 لو في أي حاجة", "entities": [{"type": "PHONE", "start": 10, "end": 21}]}
+{"text": "كلمني على 01104078593 لو في أي حاجة", "entities": [{"type": "PHONE", "start": 10, "end": 21}]}
+{"text": "الإعداد اللي عندي هو كلمة السر: FcfdoMobH وعايز أدخل", "entities": [{"type": "SECRET", "start": 21, "end": 41}]}
+{"text": "كان عندنا امل كبير في المشروع", "entities": []}
+{"text": "إبراهيم إبراهيم وشروق عبدالله حضروا الاجتماع", "entities": [{"type": "PERSON", "start": 0, "end": 15}, {"type": "PERSON", "start": 17, "end": 29}]}
+{"text": "الموظفة سيف إبراهيم محمد رقمها ٠١١٩٦٥٢٢٣٩٥ وإيميلها nour90@company.com.eg", "entities": [{"type": "PERSON", "start": 8, "end": 24}, {"type": "PHONE", "start": 31, "end": 42}, {"type": "EMAIL", "start": 52, "end": 73}]}
+{"text": "بيانات العميل: جيهان عبدالله عبدالله - 2760 8042 1572 62 - khaled769@company.com.eg", "entities": [{"type": "PERSON", "start": 15, "end": 36}, {"type": "NID", "start": 39, "end": 56}, {"type": "EMAIL", "start": 59, "end": 83}]}
+{"text": "جواز السفر رقم B95148465 ينتهي السنة الجاية", "entities": [{"type": "PASSPORT", "start": 15, "end": 24}]}
+{"text": "رقم التسجيل الضريبي 016-582-029 والسجل التجاري 21355", "entities": [{"type": "TAX_ID", "start": 20, "end": 31}, {"type": "COMMERCIAL_REG", "start": 47, "end": 52}]}
+{"text": "الدخول من الرابط https://app.service.org/ovsuut بعد الظهر", "entities": [{"type": "URL", "start": 17, "end": 47}]}
+{"text": "تم التحويل على البطاقة 4219-6937-9237-4747 النهاردة", "entities": [{"type": "CARD", "start": 23, "end": 42}]}
+{"text": "رقم الطلب 1234567890 بتاع الشحنة", "entities": []}
+{"text": "عايز أعرف الفرق بين الخطة الشهرية والسنوية", "entities": []}
+{"text": "Order number 123456789012 shipped yesterday", "entities": []}
+{"text": "Here is my config: sk-4fyNsDO9j3kOZ7vAONKz26efkvouuPsT", "entities": [{"type": "SECRET", "start": 19, "end": 54}]}
+{"text": "حلل شكوى يوسف محمد، رقمه القومي 3100 4252 6690 78، وتليفونه 012-7364-7102", "entities": [{"type": "PERSON", "start": 9, "end": 18}, {"type": "NID", "start": 32, "end": 49}, {"type": "PHONE", "start": 60, "end": 73}]}
+{"text": "جواز السفر رقم C02601279 ينتهي السنة الجاية", "entities": [{"type": "PASSPORT", "start": 15, "end": 24}]}
+{"text": "لوحة العربية ج ب ر 2679 اتسرقت امبارح", "entities": [{"type": "CAR_PLATE", "start": 13, "end": 23}]}
+{"text": "الدخول من الرابط https://app.example.gov.eg/ggxpix بعد الظهر", "entities": [{"type": "URL", "start": 17, "end": 50}]}
+{"text": "رقم التسجيل الضريبي 016668700 والسجل التجاري 76591", "entities": [{"type": "TAX_ID", "start": 20, "end": 29}, {"type": "COMMERCIAL_REG", "start": 45, "end": 50}]}
+{"text": "Please summarize the complaint from Khaled Mostafa, phone 01248709986", "entities": [{"type": "PERSON", "start": 36, "end": 50}, {"type": "PHONE", "start": 58, "end": 69}]}
+{"text": "My card number is 4867908740640394 and my IBAN is EG040651801704622656766182512", "entities": [{"type": "CARD", "start": 18, "end": 34}, {"type": "IBAN", "start": 50, "end": 79}]}
+{"text": "كلمني على 01105852772 لو في أي حاجة", "entities": [{"type": "PHONE", "start": 10, "end": 21}]}
+{"text": "جواز السفر رقم B22885158 ينتهي السنة الجاية", "entities": [{"type": "PASSPORT", "start": 15, "end": 24}]}
+{"text": "ريم فتحي ويوسف فتحي حضروا الاجتماع", "entities": [{"type": "PERSON", "start": 0, "end": 8}, {"type": "PERSON", "start": 10, "end": 19}]}
+{"text": "الرقم الوظيفي 4436 للموظف نور مصطفى", "entities": [{"type": "EMPLOYEE_ID", "start": 14, "end": 18}, {"type": "PERSON", "start": 26, "end": 35}]}
+{"text": "بيانات العميل: ياسين السيد - 2641 2170 1003 07 - sara_ali2@gmail.com", "entities": [{"type": "PERSON", "start": 15, "end": 26}, {"type": "NID", "start": 29, "end": 46}, {"type": "EMAIL", "start": 49, "end": 68}]}
+{"text": "الاجتماع الساعة 5 يوم الخميس في القاعة الكبيرة", "entities": []}
+{"text": "رقم التسجيل الضريبي 598933472 والسجل التجاري 28160", "entities": [{"type": "TAX_ID", "start": 20, "end": 29}, {"type": "COMMERCIAL_REG", "start": 45, "end": 50}]}
+{"text": "البطاقة الضريبية 176936763 للشركة", "entities": [{"type": "TAX_ID", "start": 17, "end": 26}]}
+{"text": "رقم الطلب 1234567890 بتاع الشحنة", "entities": []}
+{"text": "المواطن مازن عبدالعزيز بيشتكي من تأخر الطلب، كلمه على ٠١٥٧٠٣٤٨٢٤٧", "entities": [{"type": "PERSON", "start": 8, "end": 22}, {"type": "PHONE", "start": 54, "end": 65}]}
+{"text": "passport no: A88442258 for Mona Ali", "entities": [{"type": "PASSPORT", "start": 13, "end": 22}, {"type": "PERSON", "start": 27, "end": 35}]}
+{"text": "قضية رقم 6733 لسنة 2019 متأجلة للأسبوع الجاي", "entities": [{"type": "CASE_NO", "start": 9, "end": 23}]}
+{"text": "لوحة العربية ب م ر 3979 اتسرقت امبارح", "entities": [{"type": "CAR_PLATE", "start": 13, "end": 23}]}
+{"text": "الإعداد اللي عندي هو password: N9Vg8WnOnq وعايز أدخل", "entities": [{"type": "SECRET", "start": 21, "end": 41}]}
+{"text": "Send the invoice to omar.hassan@outlook.com for Mona Ali", "entities": [{"type": "EMAIL", "start": 20, "end": 43}, {"type": "PERSON", "start": 48, "end": 56}]}
+{"text": "ابعت الرد على ahmed18@yahoo.com وخلي وليد مصطفى حسن يراجعه", "entities": [{"type": "EMAIL", "start": 14, "end": 31}, {"type": "PERSON", "start": 37, "end": 51}]}
+{"text": "عايز أعرف الفرق بين الخطة الشهرية والسنوية", "entities": []}
+{"text": "اتصل بالفرع على 038078361 أو على 01140745171", "entities": [{"type": "LANDLINE", "start": 16, "end": 25}, {"type": "PHONE", "start": 33, "end": 44}]}
+{"text": "الإعداد اللي عندي هو كلمة السر: xltaTIirc وعايز أدخل", "entities": [{"type": "SECRET", "start": 21, "end": 41}]}
+{"text": "لوحة العربية ق د ن 1733 اتسرقت امبارح", "entities": [{"type": "CAR_PLATE", "start": 13, "end": 23}]}
+{"text": "passport no: A83857865 for Mona Ali", "entities": [{"type": "PASSPORT", "start": 13, "end": 22}, {"type": "PERSON", "start": 27, "end": 35}]}
+{"text": "Please write a summary of the quarterly report", "entities": []}
+{"text": "ابعت الرد على mona6@company.com.eg وخلي يوسف فتحي عبدالعزيز يراجعه", "entities": [{"type": "EMAIL", "start": 14, "end": 34}, {"type": "PERSON", "start": 40, "end": 59}]}
+{"text": "الاجتماع يوم 20 يناير 2024 الساعة 10", "entities": []}
+{"text": "الهدى والرحمة في كل مكان", "entities": []}
+{"text": "المواطن سيف علي بيشتكي من تأخر الطلب، كلمه على ٠١٠٧٩٩٠٤٢١٠", "entities": [{"type": "PERSON", "start": 8, "end": 15}, {"type": "PHONE", "start": 47, "end": 58}]}
+{"text": "حسابي البنكي EG634717545588450615939982455 ومحتاج أراجع الحركات", "entities": [{"type": "IBAN", "start": 13, "end": 42}]}
+{"text": "حسن الخلق من أهم صفات الموظف", "entities": []}
+{"text": "رقم الشحنة 123456789012 وصل المخزن", "entities": []}
+{"text": "رقم الملف الطبي 383473597 للمريض دينا السيد", "entities": [{"type": "MRN", "start": 16, "end": 25}, {"type": "PERSON", "start": 33, "end": 43}]}
+{"text": "نور القمر ظاهر الليلة دي", "entities": []}
+{"text": "عايز أعرف الفرق بين الخطة الشهرية والسنوية", "entities": []}
+{"text": "رقم الملف الطبي 273585 للمريض نيرة إبراهيم فتحي", "entities": [{"type": "MRN", "start": 16, "end": 22}, {"type": "PERSON", "start": 30, "end": 47}]}
+{"text": "اسمه خالد عبدالعزيز وساكن في القاهرة", "entities": [{"type": "PERSON", "start": 5, "end": 19}]}
+{"text": "السيرفر على 225.185.68.249 واللوحة على https://app.example.gov.eg/qdujuq", "entities": [{"type": "IP", "start": 12, "end": 26}, {"type": "URL", "start": 39, "end": 72}]}
+{"text": "تليفون المكتب 0280635651 داخلي 12", "entities": [{"type": "LANDLINE", "start": 14, "end": 24}]}
+{"text": "Order number 123456789012 shipped yesterday", "entities": []}
+{"text": "الموظفة مازن حسن مصطفى رقمها 01058957829 وإيميلها ahmed67@outlook.com", "entities": [{"type": "PERSON", "start": 8, "end": 22}, {"type": "PHONE", "start": 29, "end": 40}, {"type": "EMAIL", "start": 50, "end": 69}]}
+{"text": "رقم الملف الطبي 5978207 للمريض إبراهيم عبدالله", "entities": [{"type": "MRN", "start": 16, "end": 23}, {"type": "PERSON", "start": 31, "end": 46}]}
+{"text": "تليفون المكتب 033615305 داخلي 12", "entities": [{"type": "LANDLINE", "start": 14, "end": 23}]}
+{"text": "السيرفر على 184.30.200.210 واللوحة على https://portal.company.com/dsajsv", "entities": [{"type": "IP", "start": 12, "end": 26}, {"type": "URL", "start": 39, "end": 72}]}
+{"text": "المبنى فيه 12 دور و 240 مكتب", "entities": []}
+{"text": "اتصل بالفرع على 0962563942 أو على +201588165803", "entities": [{"type": "LANDLINE", "start": 16, "end": 26}, {"type": "PHONE", "start": 34, "end": 47}]}
+{"text": "Please write a summary of the quarterly report", "entities": []}
+{"text": "قضية رقم 7711 لسنة 2019 متأجلة للأسبوع الجاي", "entities": [{"type": "CASE_NO", "start": 9, "end": 23}]}
+{"text": "الرقم الوظيفي 13247 للموظف نور السيد", "entities": [{"type": "EMPLOYEE_ID", "start": 14, "end": 19}, {"type": "PERSON", "start": 27, "end": 36}]}
+{"text": "المبلغ المطلوب 5000 جنيه والباقي 12000", "entities": []}
+{"text": "اسمه محمود عبدالله وساكن في القاهرة", "entities": [{"type": "PERSON", "start": 5, "end": 18}]}
+{"text": "اسمه بهاء السيد وساكن في القاهرة", "entities": [{"type": "PERSON", "start": 5, "end": 15}]}
+{"text": "بيانات العميل: شروق مصطفى - 28203151231843 - mona5@gmail.com", "entities": [{"type": "PERSON", "start": 15, "end": 25}, {"type": "NID", "start": 28, "end": 42}, {"type": "EMAIL", "start": 45, "end": 60}]}
+{"text": "Here is my config: password: qeyOYoRSoZ", "entities": [{"type": "SECRET", "start": 19, "end": 39}]}
+{"text": "لوحة العربية و ف د 3280 اتسرقت امبارح", "entities": [{"type": "CAR_PLATE", "start": 13, "end": 23}]}
+{"text": "المبلغ المطلوب 5000 جنيه والباقي 12000", "entities": []}
+{"text": "الرقم القومي للمريض 30705092590612", "entities": [{"type": "NID", "start": 20, "end": 34}]}
+{"text": "الخطة تتكون من 3 مراحل و 14 نشاط", "entities": []}
+{"text": "عايز أعرف الفرق بين الخطة الشهرية والسنوية", "entities": []}
+{"text": "اتصل بالفرع على 031027261 أو على ٠١٢٩٣٣١٦٣٧٣", "entities": [{"type": "LANDLINE", "start": 16, "end": 25}, {"type": "PHONE", "start": 33, "end": 44}]}
+{"text": "My card number is 4618495931034134 and my IBAN is EG68 6475 2553 4192 8327 6483 5030 5", "entities": [{"type": "CARD", "start": 18, "end": 34}, {"type": "IBAN", "start": 50, "end": 86}]}
+{"text": "البطاقة الضريبية 137367850 للشركة", "entities": [{"type": "TAX_ID", "start": 17, "end": 26}]}
+{"text": "رقم الشحنة 123456789012 وصل المخزن", "entities": []}
+{"text": "المبلغ المطلوب 5000 جنيه والباقي 12000", "entities": []}
+{"text": "رقم التسجيل الضريبي 530-174-268 والسجل التجاري 1459332", "entities": [{"type": "TAX_ID", "start": 20, "end": 31}, {"type": "COMMERCIAL_REG", "start": 47, "end": 54}]}
+{"text": "الرقم القومي للمريض 2600 8122 4842 52", "entities": [{"type": "NID", "start": 20, "end": 37}]}
+{"text": "المبنى فيه 12 دور و 240 مكتب", "entities": []}
+{"text": "ابعت الرد على mona90@yahoo.com وخلي نور حسن إبراهيم يراجعه", "entities": [{"type": "EMAIL", "start": 14, "end": 30}, {"type": "PERSON", "start": 36, "end": 51}]}
+{"text": "تليفون المكتب 0559346547 داخلي 12", "entities": [{"type": "LANDLINE", "start": 14, "end": 24}]}
+{"text": "ابعت الرد على nour86@yahoo.com وخلي مصطفى فتحي يراجعه", "entities": [{"type": "EMAIL", "start": 14, "end": 30}, {"type": "PERSON", "start": 36, "end": 46}]}
+{"text": "Here is my config: sk-e5fuMjeirNOLJTuyMHsDGMBgYSh2PP4X", "entities": [{"type": "SECRET", "start": 19, "end": 54}]}
+{"text": "الخطة تتكون من 3 مراحل و 14 نشاط", "entities": []}
+{"text": "الدخول من الرابط https://portal.service.org/nkiegy بعد الظهر", "entities": [{"type": "URL", "start": 17, "end": 50}]}
+{"text": "جمال الطبيعة هناك بيخطف القلب", "entities": []}
+{"text": "جواز السفر رقم A65177739 ينتهي السنة الجاية", "entities": [{"type": "PASSPORT", "start": 15, "end": 24}]}
+{"text": "الهدى والرحمة في كل مكان", "entities": []}
+{"text": "الدخول من الرابط https://app.service.org/gwjmvu بعد الظهر", "entities": [{"type": "URL", "start": 17, "end": 47}]}
+{"text": "الإعداد اللي عندي هو كلمة السر: WIcw0CgN3 وعايز أدخل", "entities": [{"type": "SECRET", "start": 21, "end": 41}]}
+{"text": "الرقم القومي للمريض 25210230430756", "entities": [{"type": "NID", "start": 20, "end": 34}]}
+{"text": "الإعداد اللي عندي هو كلمة السر: cJF6nS7Ev وعايز أدخل", "entities": [{"type": "SECRET", "start": 21, "end": 41}]}
+{"text": "تليفون المكتب 02 9221 6995 داخلي 12", "entities": [{"type": "LANDLINE", "start": 14, "end": 26}]}
+{"text": "الطقس النهاردة حلو ونور الشمس جميلة", "entities": []}
+{"text": "رقم الشحنة 123456789012 وصل المخزن", "entities": []}
+{"text": "Send the invoice to omar.hassan69@gmail.com for Sara Ibrahim", "entities": [{"type": "EMAIL", "start": 20, "end": 43}, {"type": "PERSON", "start": 48, "end": 60}]}
+{"text": "المواطن شروق السيد بيشتكي من تأخر الطلب، كلمه على ٠١١٩٥٣٣٩٤٢١", "entities": [{"type": "PERSON", "start": 8, "end": 18}, {"type": "PHONE", "start": 50, "end": 61}]}
+{"text": "الاجتماع الساعة 5 يوم الخميس في القاعة الكبيرة", "entities": []}
+{"text": "كان عندنا امل كبير في المشروع", "entities": []}
+{"text": "The meeting is at 5 pm in room 12", "entities": []}
+{"text": "جواز السفر رقم C45146270 ينتهي السنة الجاية", "entities": [{"type": "PASSPORT", "start": 15, "end": 24}]}
+{"text": "Here is my config: password: bOMZpTktJa", "entities": [{"type": "SECRET", "start": 19, "end": 39}]}
+{"text": "المبلغ المطلوب 5000 جنيه والباقي 12000", "entities": []}
+{"text": "اسمه إبراهيم سليمان وساكن في القاهرة", "entities": [{"type": "PERSON", "start": 5, "end": 19}]}
+{"text": "كلمني على 01202296120 لو في أي حاجة", "entities": [{"type": "PHONE", "start": 10, "end": 21}]}
+{"text": "Here is my config: sk-ArnWGhwBhsRRLFHQtcozMdant8nXiWqs", "entities": [{"type": "SECRET", "start": 19, "end": 54}]}
+{"text": "الدخول من الرابط https://app.example.gov.eg/vciovn بعد الظهر", "entities": [{"type": "URL", "start": 17, "end": 50}]}
+{"text": "Here is my config: كلمة السر: DVMxASJ6E", "entities": [{"type": "SECRET", "start": 19, "end": 39}]}
+{"text": "نص عادي مفيهوش حاجة", "entities": []}
+{"text": "حلل شكوى بسمة السيد عبدالعزيز، رقمه القومي ٢٧٦٠٨٠٢١١٤١٠٣٨، وتليفونه +201271918261", "entities": [{"type": "PERSON", "start": 9, "end": 29}, {"type": "NID", "start": 43, "end": 57}, {"type": "PHONE", "start": 68, "end": 81}]}
+{"text": "حلل شكوى أسامة إبراهيم محمد، رقمه القومي 30805213186661، وتليفونه 012-1418-3285", "entities": [{"type": "PERSON", "start": 9, "end": 27}, {"type": "NID", "start": 41, "end": 55}, {"type": "PHONE", "start": 66, "end": 79}]}
+{"text": "المرتب 18000 جنيه شهرياً للموظف نيرة حسن", "entities": [{"type": "SALARY", "start": 7, "end": 12}, {"type": "PERSON", "start": 32, "end": 40}]}
+{"text": "تليفون المكتب 036855744 داخلي 12", "entities": [{"type": "LANDLINE", "start": 14, "end": 23}]}
+{"text": "الرقم الوظيفي 3752 للموظف وليد إبراهيم", "entities": [{"type": "EMPLOYEE_ID", "start": 14, "end": 18}, {"type": "PERSON", "start": 26, "end": 38}]}
+{"text": "Here is my config: password: Wd3hjOkYRB", "entities": [{"type": "SECRET", "start": 19, "end": 39}]}
+{"text": "Send the invoice to sara_ali359@yahoo.com for Omar Hassan", "entities": [{"type": "EMAIL", "start": 20, "end": 41}, {"type": "PERSON", "start": 46, "end": 57}]}
+{"text": "اسمه أسامة إبراهيم سليمان وساكن في القاهرة", "entities": [{"type": "PERSON", "start": 5, "end": 25}]}
+{"text": "اكتبلي ملخص عن تاريخ مصر القديمة", "entities": []}
+{"text": "قضية رقم 7070 لسنة 2023 متأجلة للأسبوع الجاي", "entities": [{"type": "CASE_NO", "start": 9, "end": 23}]}
+{"text": "الرقم الوظيفي 21667 للموظف وليد فتحي", "entities": [{"type": "EMPLOYEE_ID", "start": 14, "end": 19}, {"type": "PERSON", "start": 27, "end": 36}]}
+{"text": "رقم الملف الطبي 659916247 للمريض بهاء علي عبدالعزيز", "entities": [{"type": "MRN", "start": 16, "end": 25}, {"type": "PERSON", "start": 33, "end": 51}]}
+{"text": "اكتبلي ملخص عن تاريخ مصر القديمة", "entities": []}
+{"text": "اسمه تامر سليمان وساكن في القاهرة", "entities": [{"type": "PERSON", "start": 5, "end": 16}]}
+{"text": "اتصل بالفرع على 031656049 أو على 01251983273", "entities": [{"type": "LANDLINE", "start": 16, "end": 25}, {"type": "PHONE", "start": 33, "end": 44}]}
+{"text": "عايز أعرف الفرق بين الخطة الشهرية والسنوية", "entities": []}
+{"text": "الدخول من الرابط https://portal.example.gov.eg/otsdcr بعد الظهر", "entities": [{"type": "URL", "start": 17, "end": 53}]}
+{"text": "Please summarize the complaint from Mona Ali, phone ٠١١١٨٩٠٩٢٧٥", "entities": [{"type": "PERSON", "start": 36, "end": 44}, {"type": "PHONE", "start": 52, "end": 63}]}
+{"text": "البطاقة الضريبية 821-465-840 للشركة", "entities": [{"type": "TAX_ID", "start": 17, "end": 28}]}
+{"text": "المبلغ المطلوب 5000 جنيه والباقي 12000", "entities": []}
+{"text": "جواز السفر رقم C36440892 ينتهي السنة الجاية", "entities": [{"type": "PASSPORT", "start": 15, "end": 24}]}
+{"text": "الإعداد اللي عندي هو password: 1QzraK3RXV وعايز أدخل", "entities": [{"type": "SECRET", "start": 21, "end": 41}]}
+{"text": "الدخول من الرابط https://portal.example.gov.eg/pvetra بعد الظهر", "entities": [{"type": "URL", "start": 17, "end": 53}]}
+{"text": "حلل شكوى خالد عبدالله، رقمه القومي 30301082611718، وتليفونه +201178248963", "entities": [{"type": "PERSON", "start": 9, "end": 21}, {"type": "NID", "start": 35, "end": 49}, {"type": "PHONE", "start": 60, "end": 73}]}
+{"text": "السيرفر على 196.29.9.208 واللوحة على https://app.company.com/tyahgc", "entities": [{"type": "IP", "start": 12, "end": 24}, {"type": "URL", "start": 37, "end": 67}]}
+{"text": "رقم الملف الطبي 240049915 للمريض منى مصطفى", "entities": [{"type": "MRN", "start": 16, "end": 25}, {"type": "PERSON", "start": 33, "end": 42}]}
+{"text": "رقم الطلب 1234567890 بتاع الشحنة", "entities": []}
+{"text": "البطاقة الضريبية 205-302-146 للشركة", "entities": [{"type": "TAX_ID", "start": 17, "end": 28}]}
+{"text": "الدخول من الرابط https://app.example.gov.eg/bluewr بعد الظهر", "entities": [{"type": "URL", "start": 17, "end": 50}]}
+{"text": "رقم الملف الطبي 042232536 للمريض شروق حسن", "entities": [{"type": "MRN", "start": 16, "end": 25}, {"type": "PERSON", "start": 33, "end": 41}]}
+{"text": "نص عادي مفيهوش حاجة", "entities": []}
+{"text": "بهاء علي ونور علي حضروا الاجتماع", "entities": [{"type": "PERSON", "start": 0, "end": 8}, {"type": "PERSON", "start": 10, "end": 17}]}
+{"text": "الإعداد اللي عندي هو sk-2591AIVVIZM5oForBFbyvQRZzUk1D6iN وعايز أدخل", "entities": [{"type": "SECRET", "start": 21, "end": 56}]}
+{"text": "الميزانية 450000 والمصروفات 123456", "entities": []}
+{"text": "جمال الطبيعة هناك بيخطف القلب", "entities": []}
+{"text": "اكتبلي ملخص عن تاريخ مصر القديمة", "entities": []}
+{"text": "Here is my config: AKIA7RF1F1L8SUGFUST2", "entities": [{"type": "SECRET", "start": 19, "end": 39}]}
+{"text": "جواز السفر رقم A87214895 ينتهي السنة الجاية", "entities": [{"type": "PASSPORT", "start": 15, "end": 24}]}
+{"text": "السيرفر على 113.12.106.94 واللوحة على https://app.service.org/hotjyx", "entities": [{"type": "IP", "start": 12, "end": 25}, {"type": "URL", "start": 38, "end": 68}]}
+{"text": "تليفون المكتب 0453924075 داخلي 12", "entities": [{"type": "LANDLINE", "start": 14, "end": 24}]}
+{"text": "قضية رقم 8707 لسنة 2023 متأجلة للأسبوع الجاي", "entities": [{"type": "CASE_NO", "start": 9, "end": 23}]}
+{"text": "الموظفة لمياء حسن رقمها 011 5135 3465 وإيميلها omar.hassan71@outlook.com", "entities": [{"type": "PERSON", "start": 8, "end": 17}, {"type": "PHONE", "start": 24, "end": 37}, {"type": "EMAIL", "start": 47, "end": 72}]}
+{"text": "اتصل بالفرع على 02 6736 5766 أو على 01056545271", "entities": [{"type": "LANDLINE", "start": 16, "end": 28}, {"type": "PHONE", "start": 36, "end": 47}]}
+{"text": "ميرنا السيد وآية سليمان حضروا الاجتماع", "entities": [{"type": "PERSON", "start": 0, "end": 11}, {"type": "PERSON", "start": 13, "end": 23}]}
+{"text": "جواز السفر رقم C65610143 ينتهي السنة الجاية", "entities": [{"type": "PASSPORT", "start": 15, "end": 24}]}
+{"text": "المبنى فيه 12 دور و 240 مكتب", "entities": []}
+{"text": "الرقم الوظيفي 1615 للموظف كريم عبدالعزيز عبدالعزيز", "entities": [{"type": "EMPLOYEE_ID", "start": 14, "end": 18}, {"type": "PERSON", "start": 26, "end": 50}]}
+{"text": "المواطن مازن عبدالله بيشتكي من تأخر الطلب، كلمه على 011 8758 4282", "entities": [{"type": "PERSON", "start": 8, "end": 20}, {"type": "PHONE", "start": 52, "end": 65}]}
+{"text": "بيانات العميل: ميرنا عبدالعزيز السيد - 30201132288317 - mona@gmail.com", "entities": [{"type": "PERSON", "start": 15, "end": 36}, {"type": "NID", "start": 39, "end": 53}, {"type": "EMAIL", "start": 56, "end": 70}]}
+{"text": "الخطة تتكون من 3 مراحل و 14 نشاط", "entities": []}
+{"text": "جواز السفر رقم A23281206 ينتهي السنة الجاية", "entities": [{"type": "PASSPORT", "start": 15, "end": 24}]}
+{"text": "بيانات العميل: يوسف سليمان فتحي - 30911171690277 - mona30@yahoo.com", "entities": [{"type": "PERSON", "start": 15, "end": 31}, {"type": "NID", "start": 34, "end": 48}, {"type": "EMAIL", "start": 51, "end": 67}]}
+{"text": "جواز السفر رقم B91545226 ينتهي السنة الجاية", "entities": [{"type": "PASSPORT", "start": 15, "end": 24}]}
+{"text": "Please summarize the complaint from Ahmed Mohamed, phone +201233555439", "entities": [{"type": "PERSON", "start": 36, "end": 49}, {"type": "PHONE", "start": 57, "end": 70}]}
+{"text": "Please summarize the complaint from Mona Ali, phone 01116658760", "entities": [{"type": "PERSON", "start": 36, "end": 44}, {"type": "PHONE", "start": 52, "end": 63}]}
+{"text": "ابعت الرد على nour043@gmail.com وخلي مازن محمد يراجعه", "entities": [{"type": "EMAIL", "start": 14, "end": 31}, {"type": "PERSON", "start": 37, "end": 46}]}
+{"text": "passport no: C29979688 for Omar Hassan", "entities": [{"type": "PASSPORT", "start": 13, "end": 22}, {"type": "PERSON", "start": 27, "end": 38}]}
+{"text": "حسابي البنكي EG96 0307 0534 5786 1035 7972 7985 5 ومحتاج أراجع الحركات", "entities": [{"type": "IBAN", "start": 13, "end": 49}]}
+{"text": "لوحة العربية س ل ل 6085 اتسرقت امبارح", "entities": [{"type": "CAR_PLATE", "start": 13, "end": 23}]}
+{"text": "Please write a summary of the quarterly report", "entities": []}
+{"text": "الإعداد اللي عندي هو AKIAUZUU2ROEMIGJGK23 وعايز أدخل", "entities": [{"type": "SECRET", "start": 21, "end": 41}]}
+{"text": "passport no: B34558122 for Mona Ali", "entities": [{"type": "PASSPORT", "start": 13, "end": 22}, {"type": "PERSON", "start": 27, "end": 35}]}
+{"text": "الطقس النهاردة حلو ونور الشمس جميلة", "entities": []}
+{"text": "My card number is 5403447134936181 and my IBAN is EG362421024994717464887719065", "entities": [{"type": "CARD", "start": 18, "end": 34}, {"type": "IBAN", "start": 50, "end": 79}]}
+{"text": "السيرفر على 77.215.151.149 واللوحة على https://app.company.com/eorplk", "entities": [{"type": "IP", "start": 12, "end": 26}, {"type": "URL", "start": 39, "end": 69}]}
+{"text": "رقم الملف الطبي 67700518 للمريض وليد السيد", "entities": [{"type": "MRN", "start": 16, "end": 24}, {"type": "PERSON", "start": 32, "end": 42}]}
+{"text": "المرتب 11000 جنيه شهرياً للموظف إيمان فتحي عبدالله", "entities": [{"type": "SALARY", "start": 7, "end": 12}, {"type": "PERSON", "start": 32, "end": 50}]}
+{"text": "لوحة العربية ه ق ب 852 اتسرقت امبارح", "entities": [{"type": "CAR_PLATE", "start": 13, "end": 22}]}
+{"text": "اسمه ميرنا عبدالله وساكن في القاهرة", "entities": [{"type": "PERSON", "start": 5, "end": 18}]}
+{"text": "اتصل بالفرع على 0269901627 أو على 011-0465-3755", "entities": [{"type": "LANDLINE", "start": 16, "end": 26}, {"type": "PHONE", "start": 34, "end": 47}]}
+{"text": "الهدى والرحمة في كل مكان", "entities": []}
+{"text": "رقم التسجيل الضريبي 046-184-992 والسجل التجاري 89141", "entities": [{"type": "TAX_ID", "start": 20, "end": 31}, {"type": "COMMERCIAL_REG", "start": 47, "end": 52}]}
+{"text": "تم التحويل على البطاقة 4733343333952117 النهاردة", "entities": [{"type": "CARD", "start": 23, "end": 39}]}
+{"text": "رقم الملف الطبي 7613791 للمريض محمد عبدالله", "entities": [{"type": "MRN", "start": 16, "end": 23}, {"type": "PERSON", "start": 31, "end": 43}]}
+{"text": "Here is my config: sk-IG763SAIcY9xS5ZIMO6fgXpQQwkPNcKP", "entities": [{"type": "SECRET", "start": 19, "end": 54}]}
+{"text": "بيانات العميل: عبدالرحمن فتحي السيد - 30006072931586 - mona2@outlook.com", "entities": [{"type": "PERSON", "start": 15, "end": 35}, {"type": "NID", "start": 38, "end": 52}, {"type": "EMAIL", "start": 55, "end": 72}]}
+{"text": "تليفون المكتب 0402621745 داخلي 12", "entities": [{"type": "LANDLINE", "start": 14, "end": 24}]}
+{"text": "المبنى فيه 12 دور و 240 مكتب", "entities": []}
+{"text": "رقم الملف الطبي 528953926 للمريض سارة السيد محمد", "entities": [{"type": "MRN", "start": 16, "end": 25}, {"type": "PERSON", "start": 33, "end": 48}]}
+{"text": "الموظفة حمزة حسن رقمها +201104637454 وإيميلها nour@company.com.eg", "entities": [{"type": "PERSON", "start": 8, "end": 16}, {"type": "PHONE", "start": 23, "end": 36}, {"type": "EMAIL", "start": 46, "end": 65}]}
+{"text": "اتصل بالفرع على 0555339636 أو على +201057662702", "entities": [{"type": "LANDLINE", "start": 16, "end": 26}, {"type": "PHONE", "start": 34, "end": 47}]}
+{"text": "Send the invoice to khaled252@gmail.com for Sara Ibrahim", "entities": [{"type": "EMAIL", "start": 20, "end": 39}, {"type": "PERSON", "start": 44, "end": 56}]}
+{"text": "Please summarize the complaint from Omar Hassan, phone 011 0745 0544", "entities": [{"type": "PERSON", "start": 36, "end": 47}, {"type": "PHONE", "start": 55, "end": 68}]}
+{"text": "اتصل بالفرع على 02 6773 4540 أو على 010-9380-2620", "entities": [{"type": "LANDLINE", "start": 16, "end": 28}, {"type": "PHONE", "start": 36, "end": 49}]}
+{"text": "كلمني على 012 3534 6247 لو في أي حاجة", "entities": [{"type": "PHONE", "start": 10, "end": 23}]}
+{"text": "Send the invoice to khaled937@company.com.eg for Ahmed Mohamed", "entities": [{"type": "EMAIL", "start": 20, "end": 44}, {"type": "PERSON", "start": 49, "end": 62}]}
+{"text": "كلمني على +201226949588 لو في أي حاجة", "entities": [{"type": "PHONE", "start": 10, "end": 23}]}
+{"text": "كلمني على 01214586850 لو في أي حاجة", "entities": [{"type": "PHONE", "start": 10, "end": 21}]}
+{"text": "عايز أعرف الفرق بين الخطة الشهرية والسنوية", "entities": []}
+{"text": "كلمني على 015-2025-9094 لو في أي حاجة", "entities": [{"type": "PHONE", "start": 10, "end": 23}]}
+{"text": "المبنى فيه 12 دور و 240 مكتب", "entities": []}
+{"text": "ابعت الرد على mona37@outlook.com وخلي دينا حسن إبراهيم يراجعه", "entities": [{"type": "EMAIL", "start": 14, "end": 32}, {"type": "PERSON", "start": 38, "end": 54}]}
+{"text": "اتصل بالفرع على 0219948837 أو على 012-5037-5899", "entities": [{"type": "LANDLINE", "start": 16, "end": 26}, {"type": "PHONE", "start": 34, "end": 47}]}
+{"text": "المرتب 2500 جنيه شهرياً للموظف دينا عبدالعزيز علي", "entities": [{"type": "SALARY", "start": 7, "end": 11}, {"type": "PERSON", "start": 31, "end": 49}]}
+{"text": "بيانات العميل: عمر السيد - ٢٥٣٠٦٢٧١٦١١٩٩٨ - sara_ali@outlook.com", "entities": [{"type": "PERSON", "start": 15, "end": 24}, {"type": "NID", "start": 27, "end": 41}, {"type": "EMAIL", "start": 44, "end": 64}]}
+{"text": "المواطن منى حسن بيشتكي من تأخر الطلب، كلمه على 01510947775", "entities": [{"type": "PERSON", "start": 8, "end": 15}, {"type": "PHONE", "start": 47, "end": 58}]}
+{"text": "الدخول من الرابط https://www.service.org/qdsdiy بعد الظهر", "entities": [{"type": "URL", "start": 17, "end": 47}]}
+{"text": "الموظفة دينا محمد حسن رقمها 01570632424 وإيميلها nour41@company.com.eg", "entities": [{"type": "PERSON", "start": 8, "end": 21}, {"type": "PHONE", "start": 28, "end": 39}, {"type": "EMAIL", "start": 49, "end": 70}]}
+{"text": "لوحة العربية ق ط ف 2447 اتسرقت امبارح", "entities": [{"type": "CAR_PLATE", "start": 13, "end": 23}]}
+{"text": "المرتب 3500 جنيه شهرياً للموظف آية علي", "entities": [{"type": "SALARY", "start": 7, "end": 11}, {"type": "PERSON", "start": 31, "end": 38}]}
+{"text": "قضية رقم 4280 لسنة 2017 متأجلة للأسبوع الجاي", "entities": [{"type": "CASE_NO", "start": 9, "end": 23}]}
+{"text": "البطاقة الضريبية 579-868-727 للشركة", "entities": [{"type": "TAX_ID", "start": 17, "end": 28}]}
+{"text": "اتصل بالفرع على 0552961943 أو على 01014262655", "entities": [{"type": "LANDLINE", "start": 16, "end": 26}, {"type": "PHONE", "start": 34, "end": 45}]}
+{"text": "كلمني على +201594728463 لو في أي حاجة", "entities": [{"type": "PHONE", "start": 10, "end": 23}]}
+{"text": "الهدى والرحمة في كل مكان", "entities": []}
+{"text": "بيانات العميل: مازن فتحي - ٣٠٦٠٤٠٦٣١٦٦٣٤١ - nour8@company.com.eg", "entities": [{"type": "PERSON", "start": 15, "end": 24}, {"type": "NID", "start": 27, "end": 41}, {"type": "EMAIL", "start": 44, "end": 64}]}
+{"text": "رقم الملف الطبي 648408 للمريض آية عبدالعزيز", "entities": [{"type": "MRN", "start": 16, "end": 22}, {"type": "PERSON", "start": 30, "end": 43}]}
+{"text": "Send the invoice to nour7@company.com.eg for Sara Ibrahim", "entities": [{"type": "EMAIL", "start": 20, "end": 40}, {"type": "PERSON", "start": 45, "end": 57}]}
+{"text": "الميزانية 450000 والمصروفات 123456", "entities": []}
+{"text": "المبنى فيه 12 دور و 240 مكتب", "entities": []}
+{"text": "Order number 123456789012 shipped yesterday", "entities": []}
+{"text": "الخطة تتكون من 3 مراحل و 14 نشاط", "entities": []}
+{"text": "رقم الملف الطبي 657875 للمريض نور فتحي محمد", "entities": [{"type": "MRN", "start": 16, "end": 22}, {"type": "PERSON", "start": 30, "end": 43}]}
+{"text": "رقم التسجيل الضريبي 047-095-214 والسجل التجاري 6232858", "entities": [{"type": "TAX_ID", "start": 20, "end": 31}, {"type": "COMMERCIAL_REG", "start": 47, "end": 54}]}
+{"text": "المواطن بهاء حسن فتحي بيشتكي من تأخر الطلب، كلمه على ٠١٢١٩٩٤١٠١٣", "entities": [{"type": "PERSON", "start": 8, "end": 21}, {"type": "PHONE", "start": 53, "end": 64}]}
+{"text": "الطقس النهاردة حلو ونور الشمس جميلة", "entities": []}
+{"text": "كلمني على 010-8489-4769 لو في أي حاجة", "entities": [{"type": "PHONE", "start": 10, "end": 23}]}
+{"text": "رقم التسجيل الضريبي 016328708 والسجل التجاري 72788", "entities": [{"type": "TAX_ID", "start": 20, "end": 29}, {"type": "COMMERCIAL_REG", "start": 45, "end": 50}]}
+{"text": "قضية رقم 9400 لسنة 2019 متأجلة للأسبوع الجاي", "entities": [{"type": "CASE_NO", "start": 9, "end": 23}]}
+{"text": "كلمني على +201197516136 لو في أي حاجة", "entities": [{"type": "PHONE", "start": 10, "end": 23}]}
+{"text": "المبلغ المطلوب 5000 جنيه والباقي 12000", "entities": []}
+{"text": "حلل شكوى لمياء علي علي، رقمه القومي 2960 3121 6573 87، وتليفونه 01517751401", "entities": [{"type": "PERSON", "start": 9, "end": 22}, {"type": "NID", "start": 36, "end": 53}, {"type": "PHONE", "start": 64, "end": 75}]}
+{"text": "Please write a summary of the quarterly report", "entities": []}
+{"text": "ريم السيد ولمياء محمد حضروا الاجتماع", "entities": [{"type": "PERSON", "start": 0, "end": 9}, {"type": "PERSON", "start": 11, "end": 21}]}
+{"text": "الخطة تتكون من 3 مراحل و 14 نشاط", "entities": []}
+{"text": "حلل شكوى إيمان إبراهيم، رقمه القومي 29211032451888، وتليفونه 015 7065 4051", "entities": [{"type": "PERSON", "start": 9, "end": 22}, {"type": "NID", "start": 36, "end": 50}, {"type": "PHONE", "start": 61, "end": 74}]}
+{"text": "البطاقة الضريبية 255-466-590 للشركة", "entities": [{"type": "TAX_ID", "start": 17, "end": 28}]}
+{"text": "المبنى فيه 12 دور و 240 مكتب", "entities": []}
+{"text": "الموظفة شروق حسن رقمها 01014374470 وإيميلها mona@company.com.eg", "entities": [{"type": "PERSON", "start": 8, "end": 16}, {"type": "PHONE", "start": 23, "end": 34}, {"type": "EMAIL", "start": 44, "end": 63}]}
+{"text": "حلل شكوى تامر عبدالعزيز، رقمه القومي ٢٨٩١١٢٢٢٧٧٧٠٠٨، وتليفونه 01008484086", "entities": [{"type": "PERSON", "start": 9, "end": 23}, {"type": "NID", "start": 37, "end": 51}, {"type": "PHONE", "start": 62, "end": 73}]}
+{"text": "الإعداد اللي عندي هو sk-0IEqcWPmsw3Xd3PvrhZxB4zVC59yvlFS وعايز أدخل", "entities": [{"type": "SECRET", "start": 21, "end": 56}]}
+{"text": "ابعت الرد على omar.hassan51@outlook.com وخلي محمد عبدالعزيز يراجعه", "entities": [{"type": "EMAIL", "start": 14, "end": 39}, {"type": "PERSON", "start": 45, "end": 59}]}
+{"text": "الخطة تتكون من 3 مراحل و 14 نشاط", "entities": []}
+{"text": "الرقم القومي للمريض 3000 9142 1882 63", "entities": [{"type": "NID", "start": 20, "end": 37}]}
+{"text": "passport no: C17785079 for Mona Ali", "entities": [{"type": "PASSPORT", "start": 13, "end": 22}, {"type": "PERSON", "start": 27, "end": 35}]}
+{"text": "تليفون المكتب 02 0812 1913 داخلي 12", "entities": [{"type": "LANDLINE", "start": 14, "end": 26}]}
+{"text": "المواطن إيمان إبراهيم بيشتكي من تأخر الطلب، كلمه على 010-0330-9232", "entities": [{"type": "PERSON", "start": 8, "end": 21}, {"type": "PHONE", "start": 53, "end": 66}]}
+{"text": "البطاقة الضريبية 615865780 للشركة", "entities": [{"type": "TAX_ID", "start": 17, "end": 26}]}
+{"text": "الخطة تتكون من 3 مراحل و 14 نشاط", "entities": []}
+{"text": "حلل شكوى محمود عبدالعزيز عبدالله، رقمه القومي 27009070103354، وتليفونه 010 6894 2104", "entities": [{"type": "PERSON", "start": 9, "end": 32}, {"type": "NID", "start": 46, "end": 60}, {"type": "PHONE", "start": 71, "end": 84}]}
+{"text": "قضية رقم 6169 لسنة 2020 متأجلة للأسبوع الجاي", "entities": [{"type": "CASE_NO", "start": 9, "end": 23}]}
+{"text": "Here is my config: sk-wIyg1EY3KPWRokCeZ2csbuq8gevk4ykU", "entities": [{"type": "SECRET", "start": 19, "end": 54}]}
+{"text": "رقم التسجيل الضريبي 334680072 والسجل التجاري 0349446", "entities": [{"type": "TAX_ID", "start": 20, "end": 29}, {"type": "COMMERCIAL_REG", "start": 45, "end": 52}]}
+{"text": "Here is my config: sk-6JhqXqTCnNsS6Fmhi2eCl5TCfZR92uQw", "entities": [{"type": "SECRET", "start": 19, "end": 54}]}
+{"text": "قضية رقم 9828 لسنة 2015 متأجلة للأسبوع الجاي", "entities": [{"type": "CASE_NO", "start": 9, "end": 23}]}
+{"text": "اتصل بالفرع على 0221442703 أو على 010 2073 5647", "entities": [{"type": "LANDLINE", "start": 16, "end": 26}, {"type": "PHONE", "start": 34, "end": 47}]}
+{"text": "البطاقة الضريبية 325-288-095 للشركة", "entities": [{"type": "TAX_ID", "start": 17, "end": 28}]}
+{"text": "جمال الطبيعة هناك بيخطف القلب", "entities": []}
+{"text": "نص عادي مفيهوش حاجة", "entities": []}
+{"text": "الموظفة مازن عبدالله رقمها ٠١١٣١٢٤٣٢٩٢ وإيميلها ahmed7@outlook.com", "entities": [{"type": "PERSON", "start": 8, "end": 20}, {"type": "PHONE", "start": 27, "end": 38}, {"type": "EMAIL", "start": 48, "end": 66}]}
+{"text": "اتصل بالفرع على 0216245650 أو على 015-0983-5841", "entities": [{"type": "LANDLINE", "start": 16, "end": 26}, {"type": "PHONE", "start": 34, "end": 47}]}
+{"text": "كلمني على ٠١٠١٦١٥٥٩٤٠ لو في أي حاجة", "entities": [{"type": "PHONE", "start": 10, "end": 21}]}
+{"text": "تليفون المكتب 0824991216 داخلي 12", "entities": [{"type": "LANDLINE", "start": 14, "end": 24}]}
+{"text": "كلمني على 010-2567-4680 لو في أي حاجة", "entities": [{"type": "PHONE", "start": 10, "end": 23}]}
+{"text": "حسابي البنكي EG65 1032 4171 4677 4186 2565 2704 7 ومحتاج أراجع الحركات", "entities": [{"type": "IBAN", "start": 13, "end": 49}]}
+{"text": "البطاقة الضريبية 166978480 للشركة", "entities": [{"type": "TAX_ID", "start": 17, "end": 26}]}
+{"text": "الرقم القومي للمريض 2501 1062 4772 17", "entities": [{"type": "NID", "start": 20, "end": 37}]}
+{"text": "My card number is 5289 2268 0182 4220 and my IBAN is EG193584143842498182992299590", "entities": [{"type": "CARD", "start": 18, "end": 37}, {"type": "IBAN", "start": 53, "end": 82}]}
+{"text": "الموظفة جيهان عبدالله رقمها 01501065133 وإيميلها khaled262@company.com.eg", "entities": [{"type": "PERSON", "start": 8, "end": 21}, {"type": "PHONE", "start": 28, "end": 39}, {"type": "EMAIL", "start": 49, "end": 73}]}
+{"text": "الهدى والرحمة في كل مكان", "entities": []}
+{"text": "رقم التسجيل الضريبي 104-332-181 والسجل التجاري 01338", "entities": [{"type": "TAX_ID", "start": 20, "end": 31}, {"type": "COMMERCIAL_REG", "start": 47, "end": 52}]}
+{"text": "تليفون المكتب 02 7567 9825 داخلي 12", "entities": [{"type": "LANDLINE", "start": 14, "end": 26}]}
+{"text": "الرقم القومي للمريض 30907122527109", "entities": [{"type": "NID", "start": 20, "end": 34}]}
+{"text": "لوحة العربية ج ف م 4009 اتسرقت امبارح", "entities": [{"type": "CAR_PLATE", "start": 13, "end": 23}]}
+{"text": "الموظفة لمياء إبراهيم رقمها ٠١١٦٣٨٥٤٦٧٨ وإيميلها omar.hassan45@outlook.com", "entities": [{"type": "PERSON", "start": 8, "end": 21}, {"type": "PHONE", "start": 28, "end": 39}, {"type": "EMAIL", "start": 49, "end": 74}]}
+{"text": "الموظفة مصطفى إبراهيم رقمها 01511798089 وإيميلها nour4@outlook.com", "entities": [{"type": "PERSON", "start": 8, "end": 21}, {"type": "PHONE", "start": 28, "end": 39}, {"type": "EMAIL", "start": 49, "end": 66}]}
+{"text": "البطاقة الضريبية 552-763-655 للشركة", "entities": [{"type": "TAX_ID", "start": 17, "end": 28}]}
+{"text": "الطقس النهاردة حلو ونور الشمس جميلة", "entities": []}
+{"text": "الاجتماع الساعة 5 يوم الخميس في القاعة الكبيرة", "entities": []}
+{"text": "المواطن عمر السيد بيشتكي من تأخر الطلب، كلمه على 010 2503 9261", "entities": [{"type": "PERSON", "start": 8, "end": 17}, {"type": "PHONE", "start": 49, "end": 62}]}
+{"text": "كلمني على +201007622683 لو في أي حاجة", "entities": [{"type": "PHONE", "start": 10, "end": 23}]}
+{"text": "ابعت الرد على omar.hassan289@gmail.com وخلي حمزة إبراهيم يراجعه", "entities": [{"type": "EMAIL", "start": 14, "end": 38}, {"type": "PERSON", "start": 44, "end": 56}]}
+{"text": "المواطن عمر مصطفى بيشتكي من تأخر الطلب، كلمه على 010 6846 0223", "entities": [{"type": "PERSON", "start": 8, "end": 17}, {"type": "PHONE", "start": 49, "end": 62}]}
+{"text": "حلل شكوى آية السيد إبراهيم، رقمه القومي 30704081121418، وتليفونه 01292962229", "entities": [{"type": "PERSON", "start": 9, "end": 26}, {"type": "NID", "start": 40, "end": 54}, {"type": "PHONE", "start": 65, "end": 76}]}
+{"text": "كلمني على 01060917798 لو في أي حاجة", "entities": [{"type": "PHONE", "start": 10, "end": 21}]}
+{"text": "اتصل بالفرع على 0458743152 أو على +201542054932", "entities": [{"type": "LANDLINE", "start": 16, "end": 26}, {"type": "PHONE", "start": 34, "end": 47}]}
+{"text": "جمال الطبيعة هناك بيخطف القلب", "entities": []}
+{"text": "جمال الطبيعة هناك بيخطف القلب", "entities": []}
+{"text": "الرقم الوظيفي 7454 للموظف هبة عبدالعزيز", "entities": [{"type": "EMPLOYEE_ID", "start": 14, "end": 18}, {"type": "PERSON", "start": 26, "end": 39}]}
+{"text": "رقم الملف الطبي 15832818 للمريض ياسين فتحي", "entities": [{"type": "MRN", "start": 16, "end": 24}, {"type": "PERSON", "start": 32, "end": 42}]}
+{"text": "بيانات العميل: لمياء عبدالعزيز علي - 30406141524008 - omar.hassan78@gmail.com", "entities": [{"type": "PERSON", "start": 15, "end": 34}, {"type": "NID", "start": 37, "end": 51}, {"type": "EMAIL", "start": 54, "end": 77}]}
+{"text": "Send the invoice to nour721@gmail.com for Mona Ali", "entities": [{"type": "EMAIL", "start": 20, "end": 37}, {"type": "PERSON", "start": 42, "end": 50}]}
+{"text": "قضية رقم 8654 لسنة 2015 متأجلة للأسبوع الجاي", "entities": [{"type": "CASE_NO", "start": 9, "end": 23}]}
+{"text": "نور القمر ظاهر الليلة دي", "entities": []}
+{"text": "المرتب 13500 جنيه شهرياً للموظف نور علي", "entities": [{"type": "SALARY", "start": 7, "end": 12}, {"type": "PERSON", "start": 32, "end": 39}]}
+{"text": "الطقس النهاردة حلو ونور الشمس جميلة", "entities": []}
+{"text": "My card number is 5854-9733-4843-4436 and my IBAN is EG43 7575 8441 9866 5240 4157 4733 8", "entities": [{"type": "CARD", "start": 18, "end": 37}, {"type": "IBAN", "start": 53, "end": 89}]}
+{"text": "رقم التسجيل الضريبي 687-056-856 والسجل التجاري 46287", "entities": [{"type": "TAX_ID", "start": 20, "end": 31}, {"type": "COMMERCIAL_REG", "start": 47, "end": 52}]}
+{"text": "حسابي البنكي EG152697311219656523413899940 ومحتاج أراجع الحركات", "entities": [{"type": "IBAN", "start": 13, "end": 42}]}
+{"text": "اتصل بالفرع على 0553177971 أو على 01575170166", "entities": [{"type": "LANDLINE", "start": 16, "end": 26}, {"type": "PHONE", "start": 34, "end": 45}]}
+{"text": "لوحة العربية د ف ي 5733 اتسرقت امبارح", "entities": [{"type": "CAR_PLATE", "start": 13, "end": 23}]}
+{"text": "اسمه منى إبراهيم وساكن في القاهرة", "entities": [{"type": "PERSON", "start": 5, "end": 16}]}
+{"text": "Order number 123456789012 shipped yesterday", "entities": []}
+{"text": "الموظفة مصطفى عبدالعزيز رقمها ٠١١٩٨٢٢٥٨٧١ وإيميلها mona187@gmail.com", "entities": [{"type": "PERSON", "start": 8, "end": 23}, {"type": "PHONE", "start": 30, "end": 41}, {"type": "EMAIL", "start": 51, "end": 68}]}
+{"text": "passport no: C69029593 for Khaled Mostafa", "entities": [{"type": "PASSPORT", "start": 13, "end": 22}, {"type": "PERSON", "start": 27, "end": 41}]}
+{"text": "المرتب 11500 جنيه شهرياً للموظف ياسين إبراهيم", "entities": [{"type": "SALARY", "start": 7, "end": 12}, {"type": "PERSON", "start": 32, "end": 45}]}
+{"text": "قضية رقم 4238 لسنة 2016 متأجلة للأسبوع الجاي", "entities": [{"type": "CASE_NO", "start": 9, "end": 23}]}
+{"text": "passport no: B61200471 for Ahmed Mohamed", "entities": [{"type": "PASSPORT", "start": 13, "end": 22}, {"type": "PERSON", "start": 27, "end": 40}]}
+{"text": "كان عندنا امل كبير في المشروع", "entities": []}
+{"text": "حلل شكوى دينا السيد، رقمه القومي 25408122646474، وتليفونه ٠١٥٧١٣٦٩٥٩٤", "entities": [{"type": "PERSON", "start": 9, "end": 19}, {"type": "NID", "start": 33, "end": 47}, {"type": "PHONE", "start": 58, "end": 69}]}
+{"text": "كلمني على 011 1473 7996 لو في أي حاجة", "entities": [{"type": "PHONE", "start": 10, "end": 23}]}
+{"text": "نص عادي مفيهوش حاجة", "entities": []}
+{"text": "آية مصطفى ونور سليمان علي حضروا الاجتماع", "entities": [{"type": "PERSON", "start": 0, "end": 9}, {"type": "PERSON", "start": 11, "end": 25}]}
+{"text": "جواز السفر رقم A82722992 ينتهي السنة الجاية", "entities": [{"type": "PASSPORT", "start": 15, "end": 24}]}
+{"text": "Send the invoice to omar.hassan0@gmail.com for Khaled Mostafa", "entities": [{"type": "EMAIL", "start": 20, "end": 42}, {"type": "PERSON", "start": 47, "end": 61}]}
+{"text": "السيرفر على 227.31.198.231 واللوحة على https://portal.company.com/zniqci", "entities": [{"type": "IP", "start": 12, "end": 26}, {"type": "URL", "start": 39, "end": 72}]}
+{"text": "لوحة العربية ج و ع 6265 اتسرقت امبارح", "entities": [{"type": "CAR_PLATE", "start": 13, "end": 23}]}
+{"text": "حسابي البنكي EG325175183046990139837354033 ومحتاج أراجع الحركات", "entities": [{"type": "IBAN", "start": 13, "end": 42}]}
+{"text": "رقم الملف الطبي 739348 للمريض مازن عبدالله", "entities": [{"type": "MRN", "start": 16, "end": 22}, {"type": "PERSON", "start": 30, "end": 42}]}
+{"text": "Here is my config: password: hQwCp5PN6N", "entities": [{"type": "SECRET", "start": 19, "end": 39}]}
+{"text": "passport no: B74064930 for Khaled Mostafa", "entities": [{"type": "PASSPORT", "start": 13, "end": 22}, {"type": "PERSON", "start": 27, "end": 41}]}
+{"text": "حلل شكوى شروق عبدالله إبراهيم، رقمه القومي 30406092748083، وتليفونه 01167837770", "entities": [{"type": "PERSON", "start": 9, "end": 29}, {"type": "NID", "start": 43, "end": 57}, {"type": "PHONE", "start": 68, "end": 79}]}
+{"text": "نيرة حسن وبهاء علي حضروا الاجتماع", "entities": [{"type": "PERSON", "start": 0, "end": 8}, {"type": "PERSON", "start": 10, "end": 18}]}
+{"text": "الإعداد اللي عندي هو password: roIskXDKVX وعايز أدخل", "entities": [{"type": "SECRET", "start": 21, "end": 41}]}
+{"text": "حسن الخلق من أهم صفات الموظف", "entities": []}
+{"text": "رقم الملف الطبي 8663227 للمريض محمد حسن", "entities": [{"type": "MRN", "start": 16, "end": 23}, {"type": "PERSON", "start": 31, "end": 39}]}
+{"text": "My card number is 5374 8969 1085 8990 and my IBAN is EG34 4171 5454 4432 8309 6520 7446 6", "entities": [{"type": "CARD", "start": 18, "end": 37}, {"type": "IBAN", "start": 53, "end": 89}]}
+{"text": "الموظفة دينا عبدالله رقمها +201296513709 وإيميلها omar.hassan1@outlook.com", "entities": [{"type": "PERSON", "start": 8, "end": 20}, {"type": "PHONE", "start": 27, "end": 40}, {"type": "EMAIL", "start": 50, "end": 74}]}
+{"text": "عايز أعرف الفرق بين الخطة الشهرية والسنوية", "entities": []}
+{"text": "Please summarize the complaint from Sara Ibrahim, phone 01558004397", "entities": [{"type": "PERSON", "start": 36, "end": 48}, {"type": "PHONE", "start": 56, "end": 67}]}
+{"text": "Here is my config: password: iNBOBzB9Ey", "entities": [{"type": "SECRET", "start": 19, "end": 39}]}
+{"text": "اتصل بالفرع على 0281412478 أو على 011-6137-5060", "entities": [{"type": "LANDLINE", "start": 16, "end": 26}, {"type": "PHONE", "start": 34, "end": 47}]}
+{"text": "جواز السفر رقم C31491357 ينتهي السنة الجاية", "entities": [{"type": "PASSPORT", "start": 15, "end": 24}]}
+{"text": "Please summarize the complaint from Ahmed Mohamed, phone 011-1722-3320", "entities": [{"type": "PERSON", "start": 36, "end": 49}, {"type": "PHONE", "start": 57, "end": 70}]}
+{"text": "البطاقة الضريبية 084700766 للشركة", "entities": [{"type": "TAX_ID", "start": 17, "end": 26}]}
+{"text": "حلل شكوى كريم محمد، رقمه القومي 28706011240268، وتليفونه 01077589178", "entities": [{"type": "PERSON", "start": 9, "end": 18}, {"type": "NID", "start": 32, "end": 46}, {"type": "PHONE", "start": 57, "end": 68}]}
+{"text": "My card number is 5101581995604663 and my IBAN is EG418398262244472126464715437", "entities": [{"type": "CARD", "start": 18, "end": 34}, {"type": "IBAN", "start": 50, "end": 79}]}
+{"text": "Send the invoice to mona9@gmail.com for Ahmed Mohamed", "entities": [{"type": "EMAIL", "start": 20, "end": 35}, {"type": "PERSON", "start": 40, "end": 53}]}
+{"text": "ابعت الرد على khaled0@yahoo.com وخلي نيرة مصطفى يراجعه", "entities": [{"type": "EMAIL", "start": 14, "end": 31}, {"type": "PERSON", "start": 37, "end": 47}]}
+{"text": "الدخول من الرابط https://portal.company.com/yovosa بعد الظهر", "entities": [{"type": "URL", "start": 17, "end": 50}]}
+{"text": "Please summarize the complaint from Sara Ibrahim, phone 01119314919", "entities": [{"type": "PERSON", "start": 36, "end": 48}, {"type": "PHONE", "start": 56, "end": 67}]}
