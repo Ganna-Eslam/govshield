@@ -4,3 +4,18 @@ import os
 
 os.environ.setdefault("GOVSHIELD_NER_MODEL", "none")
 os.environ.setdefault("GOVSHIELD_NER_MODEL_EN", "none")
+
+
+import pytest  # noqa: E402
+
+
+class _Path(str):
+    """مسار كنص عادي، وبيدعم كمان tmp / "file" للاختبارات اللي بتستخدم الشكلين."""
+    def __truediv__(self, other):
+        return _Path(os.path.join(self, str(other)))
+
+
+@pytest.fixture
+def tmp(tmp_path):
+    """للاختبارات القديمة (test_files.py وغيره) اللي بتاخد tmp كمعامل."""
+    return _Path(tmp_path)

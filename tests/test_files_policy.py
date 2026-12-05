@@ -27,14 +27,16 @@ def test_csv_roundtrip_and_same_value_same_token(tmp_path):
     src, dst, back = tmp_path / "a.csv", tmp_path / "m.csv", tmp_path / "b.csv"
     write_csv(src, [["name", "nid", "notes"],
                     ["احمد", NID, "تمام"],
-                    ["محمد", "\u200b".join(NID), f"رقمه {NID}"]])
+                    ["محمد", NID, f"رقمه {NID}"],
+                    ["علي", "\u200b".join(NID), "x"]])
     fm.mask_file(str(src), str(dst))
     out = read_csv(dst)
     assert NID not in dst.read_text(encoding="utf-8-sig")
-    assert out[1][1] == out[2][1]                       # حروف خفية = نفس التوكن
+    assert out[1][1] == out[2][1]                       # نفس القيمة بالحرف = نفس التوكن
     assert out[2][2].startswith("رقمه [[NID_")
+    assert out[3][1] != out[1][1]                       # كتابة مختلفة = توكن مختلف (عشان الرجوع يطابق الأصل)
     fm.unmask_file(str(dst), str(back))
-    assert read_csv(back)[1][1] == NID
+    assert read_csv(back) == read_csv(src)              # الرجوع مطابق بالحرف حتى مع الحروف الخفية
 
 
 def test_password_column_blocks_file_by_default(tmp_path):

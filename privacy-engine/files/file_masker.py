@@ -168,7 +168,8 @@ class TokenVault:
         return self.replace(etype, value)
 
     def _token(self, etype, value):
-        key = (etype, canonical(etype, value))
+        # بالحرف (مش canonical): الملف المسترجع لازم يطابق الأصل بالظبط (أرقام عربي / مسافات / إلخ)
+        key = (etype, value)
         if key not in self._by_value:
             while True:
                 tok = f"[[{etype}_{secrets.token_hex(6).upper()}]]"
@@ -204,13 +205,19 @@ def mask_free_text(text, vault, where="cell"):
     dets = _resolve(detect(text) + find_addresses(text), text)
     if not dets:
         return text, []
-    local, out = {}, text
+    local, out, chk = {}, text, text
     for d in sorted(dets, key=lambda d: d.start, reverse=True):
         rep_ = vault.replace(d.type, d.value, where)
         if rep_ in vault.mapping:
             local[rep_] = d.value
+            mark = "[[T]]"            # للـvalidate: التوكن محايد (أرقام الـhex جواه ممكن تتقرا كبيانات حساسة)
+        elif rep_ == d.value:
+            mark = "[[KEPT]]"         # قيمة مسموح بيها (KEEP): مش تسريب
+        else:
+            mark = rep_               # REDACT
         out = out[:d.start] + rep_ + out[d.end:]
-    ok, _ = validate(out, local)
+        chk = chk[:d.start] + mark + chk[d.end:]
+    ok, _ = validate(chk, local)
     if not ok:  # fail-closed: redact the entire cell (constant marker, nothing stored)
         vault.removed.append(("CELL", text))
         return "[[REDACTED_CELL]]", ["REDACTED"]

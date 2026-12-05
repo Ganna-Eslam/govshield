@@ -127,3 +127,12 @@ def test_detector_crash_fails_closed(monkeypatch):
     monkeypatch.setattr(pipeline, "detect", boom)
     r = pipeline.protect(NID)
     assert r["status"] == "blocked" and NID not in json.dumps(r)
+
+
+def test_keep_value_is_not_reported_as_leak_by_validate():
+    """validate بيعيد الكشف على الناتج: القيمة المسموح بيها (KEEP) مينفعش تتحسب تسريب."""
+    pol = Policy.from_json({"allow_values": {"LANDLINE": ["02 2795 1234"]}})
+    r = pipeline.protect_verbose("اتصلوا 02 27951234 تمام", policy=pol)
+    assert r["status"] == "protected", (r.get("reason"), r["steps"])
+    assert "02 27951234" in r["safe_text"]
+    pipeline.close_session(r["session_id"])

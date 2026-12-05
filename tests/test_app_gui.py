@@ -27,7 +27,7 @@ def test_text_mask_then_demask_roundtrip():
     at.session_state["input_text"] = NID_TEXT
     click(at, "1) Mask text")
     res = at.session_state["text_result"]
-    assert res["status"] == "protected"
+    assert res["status"] == "protected", (res.get("reason"), res.get("steps"))
     assert "29801011234567" not in res["safe_text"] and "01012345678" not in res["safe_text"]
     assert "[[NID_" in at.session_state["ai_reply"]
     click(at, "De-mask response")

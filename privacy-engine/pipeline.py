@@ -100,7 +100,10 @@ def protect_verbose(text, session_id=None, policy=None, extra_detectors=(), adju
         steps.append(("2. Policy check", True, "Policy applied (secrets are never stored)"))
         steps.append(("3. Mask", True, f"{len(res.mapping)} unique token(s) in this session"))
 
-        ok, reason = validate(res.safe_text, res.mapping)
+        vmap = dict(res.mapping)
+        for i, (t, v) in enumerate(res.removed):      # القيم اللي اتشالت نهائياً: لازم متفضلش في الناتج
+            vmap[f"[[{t}_{i:08X}]]"] = v
+        ok, reason = validate(res.check_text, vmap)
         if not ok:
             steps.append(("4. Validate", False, reason))
             return blocked(reason)                       # Fail-closed
