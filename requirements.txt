@@ -1,7 +1,20 @@
+# Core UI + text/CSV/Excel pipeline (Streamlit app)
+streamlit>=1.40.0
+pandas
+openpyxl>=3.1.5
+cryptography
+
+# OCR for images and scanned PDFs (privacy-engine/files/ocr_engine.py)
 pytesseract
 Pillow
-PyMuPDF
-openpyxl
-cryptography
-pandas
-streamlit
+PyMuPDF>=1.24.10
+
+# Omnia pipeline API (api/, guards/, processors/)
+fastapi>=0.115.0
+uvicorn>=0.32.0
+python-multipart>=0.0.12
+pydantic>=2.9.0
+requests>=2.32.3
+
+# Tests
+pytest>=8.3.3
