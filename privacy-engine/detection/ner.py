@@ -1,3 +1,4 @@
+import json
 import os
 import re
 
@@ -12,14 +13,65 @@ CHUNK = 400  # حروف. الموديل بياخد 512 token بالكتير
 # الموديل الإنجليزي بيشتغل بس لما النص فيه كلمات لاتينية
 LATIN_WORD = re.compile(r"[A-Za-z]{3,}")
 
+# ---------------- تثبيت الموديلات (Pinning) ----------------
+# كل موديل لازم يتحدد بـ commit SHA كامل (40 حرف hex صغير). Branch أو Tag (main, v1.0, ...) مرفوض.
+SHA40 = re.compile(r"^[0-9a-f]{40}$")
+DEFAULT_LOCK = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                            "models.lock.json")
+
+
+class ModelPinError(RuntimeError):
+    """موديل مش مثبّت صح: التشغيل بيقف (fail-closed) بدل ما يشتغل بنسخة غير معروفة."""
+
+
+def load_lock(path=None):
+    path = path or os.environ.get("GOVSHIELD_MODELS_LOCK", DEFAULT_LOCK)
+    try:
+        with open(path, encoding="utf-8") as f:
+            data = json.load(f)
+    except FileNotFoundError:
+        raise ModelPinError(f"models lock file not found: {path}") from None
+    models = data.get("models") if isinstance(data, dict) else None
+    if not isinstance(models, dict):
+        raise ModelPinError("models lock file must look like {\"models\": {repo: sha}}")
+    return models
+
+
+def pinned_revision(model_name, lock_path=None):
+    models = load_lock(lock_path)
+    if model_name not in models:
+        raise ModelPinError(f"model {model_name!r} is not pinned in the lock file")
+    rev = models[model_name]
+    if not isinstance(rev, str) or not SHA40.fullmatch(rev):
+        raise ModelPinError(
+            f"revision for {model_name!r} must be a full 40-char lowercase commit SHA "
+            f"(branches and tags are rejected)")
+    return rev
+
+
+def _offline():
+    return os.environ.get("GOVSHIELD_OFFLINE", "1") != "0"   # الافتراضي: offline
+
+
 _pipes = {}
 
 
 def _get_pipe(model_name):
-    if model_name not in _pipes:
+    rev = pinned_revision(model_name)          # يرمي ModelPinError لو مش مثبّت صح
+    key = (model_name, rev)
+    if key not in _pipes:
+        offline = _offline()
+        if offline:
+            # لازم قبل أول import لـ transformers
+            os.environ["HF_HUB_OFFLINE"] = "1"
+            os.environ["TRANSFORMERS_OFFLINE"] = "1"
         from transformers import pipeline
-        _pipes[model_name] = pipeline("ner", model=model_name, aggregation_strategy="simple")
-    return _pipes[model_name]
+        kwargs = dict(model=model_name, revision=rev, aggregation_strategy="simple",
+                      trust_remote_code=False)
+        if offline:
+            kwargs["model_kwargs"] = {"local_files_only": True}
+        _pipes[key] = pipeline("ner", **kwargs)
+    return _pipes[key]
 
 
 def _chunks(text, size=CHUNK):
@@ -48,7 +100,7 @@ class NerRecognizer(Recognizer):
             return []
         if self.only_if and not self.only_if.search(text):
             return []
-        nlp = _get_pipe(self.model_name)  # لو فشل التحميل بيرمي Exception فالـpipeline تعمل Block
+        nlp = _get_pipe(self.model_name)  # لو فشل التحميل/التثبيت بيرمي Exception فالـpipeline تعمل Block
         out = []
         for s, e in _chunks(text):
             piece = text[s:e]

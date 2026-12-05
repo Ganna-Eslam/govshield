@@ -1,3 +1,4 @@
+import csv
 import datetime
 import json
 import os
@@ -7,6 +8,11 @@ import string
 
 rng = random.Random(42)  # ثابت عشان النتايج تتكرر
 AR_DIG = str.maketrans("0123456789", "٠١٢٣٤٥٦٧٨٩")
+GOVS = ["01", "02", "03", "04", "11", "12", "13", "14", "15", "16", "17", "18", "19",
+        "21", "22", "23", "24", "25", "26", "27", "28", "29", "31", "32", "33", "34", "35"]
+N_SENTENCES = 500
+N_NEGATIVES = 100          # منهم كلمات ملتبسة (نور الشمس...) وأرقام عادية
+TABLE_ROWS = 60
 
 
 def digits(n):
@@ -22,7 +28,7 @@ def gen_nid():
     century = rng.choice(["2", "3"])
     year = rng.randint(1950, 1999) if century == "2" else rng.randint(2000, 2010)
     d = datetime.date(year, rng.randint(1, 12), rng.randint(1, 28))
-    raw = century + d.strftime("%y%m%d") + f"{rng.randint(1, 35):02d}" + digits(4) + digits(1)
+    raw = century + d.strftime("%y%m%d") + rng.choice(GOVS) + digits(4) + digits(1)
     style = rng.choice(["plain", "plain", "spaced", "arabic"])
     if style == "spaced":
         return " ".join([raw[0:4], raw[4:8], raw[8:12], raw[12:14]])
@@ -44,6 +50,18 @@ def gen_phone():
     if style == "arabic":
         return (p + rest).translate(AR_DIG)
     return p + rest
+
+
+def gen_landline():
+    style = rng.choice(["cairo", "cairo_sp", "alex", "gov"])
+    if style == "cairo":
+        return "02" + digits(8)
+    if style == "cairo_sp":
+        d = digits(8)
+        return f"02 {d[:4]} {d[4:]}"
+    if style == "alex":
+        return "03" + digits(7)
+    return rng.choice(["040", "045", "050", "055", "082", "096"]) + digits(7)
 
 
 def gen_email():
@@ -110,8 +128,56 @@ def gen_person_en():
     return rng.choice(["Ahmed Mohamed", "Mona Ali", "Omar Hassan", "Sara Ibrahim", "Khaled Mostafa"])
 
 
+LETTERS = "أبجدرسصطعفقكلمنهوي"
+
+
+def gen_plate():
+    return " ".join(rng.choice(LETTERS) for _ in range(3)) + " " + str(rng.randint(100, 9999))
+
+
+def gen_taxid():
+    d = digits(9)
+    return rng.choice([d, f"{d[:3]}-{d[3:6]}-{d[6:]}"])
+
+
+def gen_commercial():
+    return digits(rng.randint(5, 7))
+
+
+def gen_passport():
+    return rng.choice("ABC") + digits(8)
+
+
+def gen_url():
+    return f"https://{rng.choice(['portal', 'www', 'app'])}.{rng.choice(['example.gov.eg', 'company.com', 'service.org'])}/{rand_str(6, string.ascii_lowercase)}"
+
+
+def gen_ip():
+    return ".".join(str(rng.randint(1, 254)) for _ in range(4))
+
+
+def gen_mrn():
+    return digits(rng.randint(6, 9))
+
+
+def gen_empid():
+    return digits(rng.randint(4, 6))
+
+
+def gen_salary():
+    v = rng.randint(2, 40) * 500
+    return f"{v:,}" if v >= 1000 and rng.random() < 0.5 else str(v)
+
+
+def gen_caseno():
+    return f"{rng.randint(1, 9999)} لسنة {rng.randint(2015, 2025)}"
+
+
 GEN = {"PERSON": gen_person, "PERSON_EN": gen_person_en, "NID": gen_nid, "PHONE": gen_phone,
-       "EMAIL": gen_email, "CARD": gen_card, "IBAN": gen_iban, "SECRET": gen_secret}
+       "LANDLINE": gen_landline, "EMAIL": gen_email, "CARD": gen_card, "IBAN": gen_iban,
+       "SECRET": gen_secret, "CAR_PLATE": gen_plate, "TAX_ID": gen_taxid,
+       "COMMERCIAL_REG": gen_commercial, "PASSPORT": gen_passport, "URL": gen_url, "IP": gen_ip,
+       "MRN": gen_mrn, "EMPLOYEE_ID": gen_empid, "SALARY": gen_salary, "CASE_NO": gen_caseno}
 
 # ---------------- Templates ----------------
 TEMPLATES = [
@@ -131,6 +197,19 @@ TEMPLATES = [
     "Send the invoice to {EMAIL} for {PERSON_EN}",
     "My card number is {CARD} and my IBAN is {IBAN}",
     "Here is my config: {SECRET}",
+    "تليفون المكتب {LANDLINE} داخلي 12",
+    "اتصل بالفرع على {LANDLINE} أو على {PHONE}",
+    "لوحة العربية {CAR_PLATE} اتسرقت امبارح",
+    "البطاقة الضريبية {TAX_ID} للشركة",
+    "رقم التسجيل الضريبي {TAX_ID} والسجل التجاري {COMMERCIAL_REG}",
+    "جواز السفر رقم {PASSPORT} ينتهي السنة الجاية",
+    "passport no: {PASSPORT} for {PERSON_EN}",
+    "السيرفر على {IP} واللوحة على {URL}",
+    "الدخول من الرابط {URL} بعد الظهر",
+    "رقم الملف الطبي {MRN} للمريض {PERSON}",
+    "الرقم الوظيفي {EMPLOYEE_ID} للموظف {PERSON}",
+    "المرتب {SALARY} جنيه شهرياً للموظف {PERSON}",
+    "قضية رقم {CASE_NO} متأجلة للأسبوع الجاي",
 ]
 
 NEGATIVES = [
@@ -146,6 +225,16 @@ NEGATIVES = [
     "Please write a summary of the quarterly report",
     "نص عادي مفيهوش حاجة",
     "عايز أعرف الفرق بين الخطة الشهرية والسنوية",
+    # كلمات ملتبسة (مش أسماء)
+    "نور القمر ظاهر الليلة دي",
+    "حسن الخلق من أهم صفات الموظف",
+    "كان عندنا امل كبير في المشروع",
+    "الهدى والرحمة في كل مكان",
+    "جمال الطبيعة هناك بيخطف القلب",
+    # أرقام قريبة من الحساسة
+    "الخطة تتكون من 3 مراحل و 14 نشاط",
+    "الميزانية 450000 والمصروفات 123456",
+    "المبنى فيه 12 دور و 240 مكتب",
 ]
 
 SLOT = re.compile(r"\{(\w+)\}")
@@ -164,18 +253,37 @@ def render(template):
     return out, ents
 
 
+def make_table(path_csv, path_gold):
+    """جدول للتقييم على الملفات: قيم حساسة معروفة في أعمدة ومعاها ملاحظات فيها قيم تانية."""
+    header = ["الاسم", "الرقم القومي", "رقم الموبايل", "الايميل", "ملاحظات"]
+    rows, gold = [], []
+    for _ in range(TABLE_ROWS):
+        name, nid, phone, mail = gen_person(), gen_nid(), gen_phone(), gen_email()
+        other_phone = gen_phone()
+        note = rng.choice([f"كلمني على {other_phone}", f"الرقم القومي للزوج {gen_nid()}", "مفيش ملاحظات"])
+        rows.append([name, nid, phone, mail, note])
+        gold.append({"cells": [name, nid, phone, mail], "note": note})
+    with open(path_csv, "w", encoding="utf-8-sig", newline="") as f:
+        w = csv.writer(f)
+        w.writerow(header)
+        w.writerows(rows)
+    with open(path_gold, "w", encoding="utf-8") as f:
+        json.dump(gold, f, ensure_ascii=False)
+
+
 if __name__ == "__main__":
     base = os.path.dirname(os.path.abspath(__file__))
     os.makedirs(os.path.join(base, "dataset"), exist_ok=True)
     path = os.path.join(base, "dataset", "data.jsonl")
     rows = []
-    for _ in range(300):
+    for _ in range(N_SENTENCES - N_NEGATIVES):
         text, ents = render(rng.choice(TEMPLATES))
         rows.append({"text": text, "entities": ents})
-    for _ in range(60):
+    for _ in range(N_NEGATIVES):
         rows.append({"text": rng.choice(NEGATIVES), "entities": []})
     rng.shuffle(rows)
     with open(path, "w", encoding="utf-8") as f:
         for r in rows:
             f.write(json.dumps(r, ensure_ascii=False) + "\n")
-    print(f"wrote {len(rows)} examples to {path}")
+    make_table(os.path.join(base, "dataset", "table.csv"), os.path.join(base, "dataset", "table_gold.json"))
+    print(f"wrote {len(rows)} sentences to {path} + table of {TABLE_ROWS} rows")

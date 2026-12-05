@@ -8,23 +8,14 @@ for sub in ("detection", "masking", "validation", "vault", "policy"):
     sys.path.insert(0, os.path.join(_base, sub))
 
 from detect import detect
+from merge import merge_detections
 from validate import validate
-from session_vault import Vault
-from policy_engine import Policy
+from session_vault import Vault, TOKEN_RE
+from policy_engine import Policy, default_policy as get_policy
 from apply_policy import apply_policy
 
 _SESSIONS: dict[str, Vault] = {}
 _LOCK = threading.Lock()
-_POLICY = None
-
-
-def get_policy() -> Policy:
-    """GOVSHIELD_POLICY=path/to/policy.json لو عايزة overrides."""
-    global _POLICY
-    if _POLICY is None:
-        path = os.environ.get("GOVSHIELD_POLICY")
-        _POLICY = Policy.from_json(path) if path else Policy()
-    return _POLICY
 
 
 def new_session(ttl_seconds: float = 900.0) -> str:
@@ -41,17 +32,49 @@ def close_session(session_id: str) -> None:
         v.close()
 
 
-def restore_text(text: str, session_id: str) -> str:
-    """بترجّع التوكنز لقيمها. الأسرار مستحيل ترجع (مبتتخزنش)."""
+def session_alive(session_id) -> bool:
+    with _LOCK:
+        v = _SESSIONS.get(session_id)
+    return bool(v) and not v.closed
+
+
+def session_size(session_id) -> int:
+    with _LOCK:
+        v = _SESSIONS.get(session_id)
+    return len(v) if v else 0
+
+
+def _vault(session_id):
     with _LOCK:
         v = _SESSIONS.get(session_id)
     if v is None or v.closed:
         raise KeyError("unknown or closed session")
-    return v.restore(text)
+    return v
 
 
-def protect(text, session_id=None, policy=None, return_mapping=False):
-    created = None
+def restore_text(text: str, session_id: str) -> str:
+    """بترجّع التوكنز لقيمها. الأسرار مستحيل ترجع (مبتتخزنش)."""
+    return _vault(session_id).restore(text)
+
+
+def restore_report(text: str, session_id: str):
+    """(النص المسترجع, توكنز اتسترجعت, توكنز مش معروفة) للـGUI."""
+    v = _vault(session_id)
+    found = TOKEN_RE.findall(text)
+    known = sorted({t for t in found if v.reveal(t) is not None})
+    unknown = sorted({t for t in found if t not in known})
+    return v.restore(text), known, unknown
+
+
+def protect_verbose(text, session_id=None, policy=None, extra_detectors=(), adjust=None):
+    """نفس protect بس بترجّع الخطوات والـdetections (فيها قيم: للعرض المحلي فقط، متتبعتش بره)."""
+    steps, dets, created = [], [], None
+
+    def blocked(reason, **kw):
+        if created:
+            close_session(created)
+        return {"status": "blocked", "reason": reason, "steps": steps, "dets": dets, **kw}
+
     try:
         policy = policy or get_policy()
         if session_id is None:
@@ -59,27 +82,45 @@ def protect(text, session_id=None, policy=None, return_mapping=False):
         with _LOCK:
             vault = _SESSIONS.get(session_id)
         if vault is None or vault.closed:
-            return {"status": "blocked", "reason": "unknown or expired session"}
+            steps.append(("Error", False, "unknown or expired session"))
+            return blocked("unknown or expired session")
 
-        dets = detect(text)
+        dets = list(detect(text))
+        for extra in extra_detectors:
+            dets += list(extra(text))
+        if adjust:
+            dets = adjust(dets, text)
+        dets = merge_detections(dets, text)
+        steps.append(("1. Detect", True, f"{len(dets)} sensitive item(s) found"))
+
         res = apply_policy(text, dets, policy, vault)
         if res.status == "blocked":
-            if created:
-                close_session(created)
-            return {"status": "blocked", "reason": res.reason, "decisions": res.log.to_dicts()}
+            steps.append(("2. Policy check", False, f"{res.reason} -> blocked (nothing stored)"))
+            return blocked(res.reason, decisions=res.log.to_dicts())
+        steps.append(("2. Policy check", True, "Policy applied (secrets are never stored)"))
+        steps.append(("3. Mask", True, f"{len(res.mapping)} unique token(s) in this session"))
 
         ok, reason = validate(res.safe_text, res.mapping)
         if not ok:
-            if created:
-                close_session(created)
-            return {"status": "blocked", "reason": reason}  # Fail-closed
-
-        out = {"status": "protected", "safe_text": res.safe_text, "count": res.count,
-               "session_id": session_id, "decisions": res.log.to_dicts()}
-        if return_mapping:           # للتوافق مع كود قديم بس. الأفضل متستخدميهاش.
-            out["mapping"] = res.mapping
-        return out
+            steps.append(("4. Validate", False, reason))
+            return blocked(reason)                       # Fail-closed
+        steps.append(("4. Validate", True, "Nothing sensitive left in the output"))
+        return {"status": "protected", "safe_text": res.safe_text, "count": res.count,
+                "session_id": session_id, "decisions": res.log.to_dicts(),
+                "mapping": res.mapping, "steps": steps, "dets": dets}
     except Exception as e:
-        if created:
-            close_session(created)
-        return {"status": "blocked", "reason": f"error: {type(e).__name__}"}  # Fail-closed
+        steps.append(("Error", False, type(e).__name__))
+        return blocked(f"error: {type(e).__name__}")     # Fail-closed، من غير نص الاستثناء
+
+
+def protect(text, session_id=None, policy=None, return_mapping=False):
+    r = protect_verbose(text, session_id, policy)
+    if r["status"] != "protected":
+        out = {"status": "blocked", "reason": r["reason"]}
+        if "decisions" in r:
+            out["decisions"] = r["decisions"]
+        return out
+    out = {k: r[k] for k in ("status", "safe_text", "count", "session_id", "decisions")}
+    if return_mapping:           # للتوافق مع كود قديم بس. الأفضل متستخدميهاش.
+        out["mapping"] = r["mapping"]
+    return out

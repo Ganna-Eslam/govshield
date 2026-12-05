@@ -1,0 +1,6 @@
+{
+  "models": {
+    "CAMeL-Lab/bert-base-arabic-camelbert-da-ner": "REPLACE_WITH_40_CHAR_COMMIT_SHA",
+    "dslim/bert-base-NER": "REPLACE_WITH_40_CHAR_COMMIT_SHA"
+  }
+}

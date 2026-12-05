@@ -1,29 +1,22 @@
 from dataclasses import replace
 
-# كل ما الرقم أعلى، النوع أخطر ويكسب في التداخل. عدّليه براحتك.
 SEVERITY = {
     "SECRET": 100,
     "CARD": 90, "IBAN": 90, "NID": 90, "PASSPORT": 90,
-    "TAX_ID": 85,
-    "COMMERCIAL_REG": 80,
-    "PHONE": 70, "LANDLINE": 70, "IP": 70, "CAR_PLATE": 70,
+    "TAX_ID": 85, "SOCIAL_INS": 85,
+    "COMMERCIAL_REG": 80, "MRN": 80, "HEALTH_INS": 80, "LICENSE_NO": 75,
+    "PHONE": 70, "LANDLINE": 70, "IP": 70, "CAR_PLATE": 70, "EMPLOYEE_ID": 70,
+    "CASE_NO": 65, "SALARY": 60,
     "EMAIL": 60,
     "URL": 55,
     "PERSON": 50,
 }
 DEFAULT_SEVERITY = 50
 
-
-def severity(d) -> int:
-    return SEVERITY.get(d.type, DEFAULT_SEVERITY)
-
-
-def _overlap(a, b) -> bool:
-    return a.start < b.end and b.start < a.end
-
+def severity(d): return SEVERITY.get(d.type, DEFAULT_SEVERITY)
+def _overlap(a, b): return a.start < b.end and b.start < a.end
 
 def merge_same_type(dets, text):
-    """نفس النوع المتداخل (أو أسماء ملتصقة) يتدمج في كشف واحد بالاتحاد."""
     out = []
     for d in sorted(dets, key=lambda x: (x.type, x.start, -x.end)):
         last = out[-1] if out else None
@@ -38,17 +31,16 @@ def merge_same_type(dets, text):
         out.append(d)
     return out
 
-
 def resolve_overlaps(dets):
-    """Tier1: الأعلى خطورة ثم الأطول ثم الأعلى ثقة. الخاسر بيتشال."""
-    ranked = sorted(dets, key=lambda d: (-severity(d), -(d.end - d.start),
-                                         -d.confidence, d.start))
+    # كسر التعادل: نفس الخطورة والطول والثقة (رقم قومي 14 رقم بيعدّي Luhn بالصدفة ~10%)
+    # الرقم القومي يكسب على الكارت، لأن الكارت بيتعمله REDACT ومبيرجعش.
+    ranked = sorted(dets, key=lambda d: (-severity(d), -(d.end - d.start), -d.confidence,
+                                         0 if d.type == "NID" else 1, d.start))
     kept = []
     for d in ranked:
         if not any(_overlap(d, k) for k in kept):
             kept.append(d)
     return sorted(kept, key=lambda d: d.start)
-
 
 def merge_detections(dets, text):
     return resolve_overlaps(merge_same_type(dets, text))
