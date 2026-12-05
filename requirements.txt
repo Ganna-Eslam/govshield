@@ -19,3 +19,6 @@ openpyxl
 cryptography
 streamlit
 pandas
+
+pytest
+httpx
