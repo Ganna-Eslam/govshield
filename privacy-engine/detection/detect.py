@@ -19,7 +19,7 @@ from packs import PACK_RECOGNIZERS
 import names as names_mod
 from names import NameRecognizer, norm_ar  # noqa: F401  (norm_ar بيستخدمه file_masker)
 
-SEP = r"[\s\-]?"
+SEP = r"[\s\-.]?"          # مسافة أو شرطة أو نقطة (010.1234.5678)
 
 # للتوافق: validation/validate.py بيستورد normalize من هنا (تحويل الأرقام العربي->إنجليزي بنفس الطول)
 AR_DIGITS = str.maketrans("٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹", "01234567890123456789")

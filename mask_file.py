@@ -4,7 +4,8 @@ CLI for masking / de-masking CSV and XLSX files.
   python mask_file.py mask   data.csv
   python mask_file.py unmask data.masked.csv
 
-Exit codes: 0 ok, 1 error, 2 output rejected (an original value was found in the masked file).
+Exit codes: 0 ok, 1 error, 2 rejected (an original value was found in the masked file, or the
+policy blocked the file because it contains a secret). On exit code 2 nothing is written.
 """
 import argparse
 import os
@@ -49,6 +50,9 @@ def main():
     p.add_argument("--header-row", type=int, default=1)
     p.add_argument("--col", action="append", default=[], metavar="HEADER=TYPE",
                    help="force a column type, e.g. --col \"الاسم=PERSON\" or --col \"Product Name=SKIP\"")
+    p.add_argument("--secrets", choices=["block", "remove"], default=None,
+                   help="what to do with secrets (passwords, keys, tokens): block = reject the file (default), "
+                        "remove = delete them permanently (never stored, never restored)")
     p.add_argument("--no-ner", action="store_true",
                    help="disable HuggingFace NER models (much faster, dictionary + regex only)")
     p.add_argument("--debug", action="store_true", help="show full tracebacks (may include file details)")
@@ -58,7 +62,9 @@ def main():
         os.environ["GOVSHIELD_NER_MODEL"] = "none"
         os.environ["GOVSHIELD_NER_MODEL_EN"] = "none"
     sys.path.insert(0, os.path.join(ROOT, "privacy-engine", "files"))
-    from file_masker import mask_file, unmask_file, LeakDetected
+    from file_masker import mask_file, unmask_file, LeakDetected, SecretBlocked
+    from policy_engine import Policy
+    from ner import ModelPinError
 
     if a.key_file and a.key_dir:
         print("ERROR: use either --key-file or --key-dir, not both", file=sys.stderr)
@@ -70,7 +76,8 @@ def main():
             out = a.output or f"{stem}.masked{ext}"
             key_file = a.key_file or _key_path(a.key_dir, out)
             overrides = _parse_overrides(a.col)
-            r = mask_file(a.input, out, a.map_file, key_file, a.header_row, overrides)
+            policy = Policy.from_json({"types": {"SECRET": "REDACT"}}) if a.secrets == "remove" else None
+            r = mask_file(a.input, out, a.map_file, key_file, a.header_row, overrides, policy)
             print(f"Masked file : {r['output']}")
             print(f"Mapping     : {r['map_file']}  (encrypted)")
             print(f"Key         : {r['key_file']}")
@@ -95,6 +102,14 @@ def main():
             for k, n in r["stats"].items():
                 print(f"{k[0]}: {n}")
         return 0
+    except SecretBlocked as e:
+        print(f"REJECTED by policy: {e}\nNo masked file, mapping or key was written. "
+              "Remove the secret, or use --secrets remove.", file=sys.stderr)
+        return 2
+    except ModelPinError as e:
+        print(f"ERROR: NER models are not pinned correctly: {e}\n"
+              "Fix privacy-engine/models.lock.json, or use --no-ner.", file=sys.stderr)
+        return 1
     except LeakDetected as e:
         print(f"REJECTED: {e}\nNo masked file, mapping or key was written.", file=sys.stderr)
         return 2

@@ -21,7 +21,7 @@ HEALTH_INS = ContextRecognizer(
 # ---------------- hr ----------------
 EMPLOYEE_ID = ContextRecognizer(
     "EMPLOYEE_ID",
-    r"(?:الرقم\s*الوظيفي|كود\s*الموظف|رقم\s*الموظف|employee\s*(?:id|no|number|code)|staff\s*id)"
+    r"(?:(?:الرقم|رقم|رقمه|رقمها|رقمي)\s*(?:ال)?وظيفي|كود\s*الموظف|رقم\s*الموظف|employee\s*(?:id|no|number|code)|staff\s*id)"
     + _GAP + _NUM % "3,10", pack="hr")
 
 SOCIAL_INS = ContextRecognizer(
