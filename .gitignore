@@ -16,3 +16,11 @@ samples/
 *.masked.*
 *.restored.*
 .streamlit/secrets.toml
+
+*.key
+*.map.enc
+tests/dataset/*.jsonl
+tests/dataset/report.*
+tests/dataset/table*.*
+.pytest_cache/
+__pycache__/
