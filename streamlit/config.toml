@@ -1,2 +1,8 @@
+[server]
+maxUploadSize = 25
+maxMessageSize = 50
+enableXsrfProtection = true
+headless = true
+
 [browser]
 gatherUsageStats = false
