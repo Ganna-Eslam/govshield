@@ -1485,7 +1485,7 @@ def tab_about() -> None:
         "2. **Policy Check**: Any detected *secret* (private key, password, API key, token) blocks processing immediately (fail-closed).\n"
         "3. **Mask / Redact**:\n"
         "   * **Omnia File Guard**: Sanitizes TXT (`UTF-8` / `Windows-1256` -> `UTF-8`), redacts text PDFs via PyMuPDF + scrubs all metadata, "
-        "routes scanned/hybrid PDFs to OCR, and sanitizes XLSX sheets (`Sheet_1..N`), cells, comments, validations, conditional rules, charts, and embedded images.\n"
+        "rejects scanned/hybrid PDFs with a warning (use the Images / PDF (OCR) tab for those), and sanitizes XLSX sheets (`Sheet_1..N`), cells, comments, validations, conditional rules, charts, and embedded images.\n"
         "   * **Reversible Mode**: Replaces sensitive values with session/Fernet-encrypted tokens (`[[PHONE_A1B2C3D4]]`) "
         "so AI responses or spreadsheets can be restored locally without keys ever leaving your machine.\n"
         "4. **Validate**: Fail-closed post-check (`verify_no_leaks` / `validate`) ensures zero sensitive patterns remain in the output or logs.\n"
