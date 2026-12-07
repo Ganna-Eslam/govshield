@@ -1,0 +1,143 @@
+"""أسماء الأشخاص: قاموس + قواعد للكلمات الملتبسة (نور، حسن...) والأسماء المركبة (عبد الرحمن، عبدالله).
+
+- الكلمة الملتبسة لوحدها (مثلاً "نور الشمس") مبتتحماش، إلا لو معاها سياق: لقب، اسم تاني جنبها، كنية أو "اسمه".
+  GOVSHIELD_AMBIGUOUS=strict بيحميها حتى لوحدها (أمان أكتر وإنذارات كاذبة أكتر).
+- أسماء إضافية: names_extra.txt، والكلمات الملتبسة: names_ambiguous.txt (الاتنين قابلين للتعديل).
+"""
+import os
+import re
+from pathlib import Path
+
+from base import Detection, Recognizer
+
+AR_LETTERS = str.maketrans("\u0623\u0625\u0622\u0629", "\u0627\u0627\u0627\u0647")
+
+# Strict: أي اسم أول من القائمة يتحمي حتى لو لوحده (Fail-Closed). الـGUI بيغيّرها وقت التشغيل.
+STRICT_NAMES = os.environ.get("GOVSHIELD_STRICT_NAMES", "1") == "1"
+AMBIGUOUS_MODE = os.environ.get("GOVSHIELD_AMBIGUOUS", "context")   # context | strict
+
+_HERE = Path(__file__).resolve().parent
+
+FIRST_NAMES_RAW = """
+محمد احمد محمود مصطفى علي عمر يوسف ابراهيم اسماعيل خالد حسن حسين طارق عمرو كريم ياسر
+هشام ايمن سامح وائل اسلام عبد سعيد صلاح رضا ماجد مجدي رامي شريف امير ادم زياد مروان
+هيثم سيد فتحي جمال نبيل عادل ماهر ممدوح طه حمدي حازم مصطفي
+فاطمة مريم منى سارة نور هبة ايمان اية هدى دعاء رنا رحمة سلمى نادية امل داليا اميرة
+شيماء نهى ريهام جنة ياسمين مي منة ندى هند سمر سلوى عايدة سعاد نجلاء
+"""
+TITLES_RAW = """
+السيد السيدة الاستاذ الاستاذة استاذ استاذة المهندس المهندسة مهندس مهندسة
+الدكتور الدكتورة دكتور دكتورة الحاج الحاجة المواطن المواطنة الموظف الموظفة
+المريض المريضة العميل العميلة اسمه اسمها اسمي اسم الاسم يدعى تدعى المدعو المدعوة
+"""
+KUNYA_RAW = "ام ابو ابن بنت"
+# كلمات لقب في الأصل بس بتبقى اسم أب لما تيجي بعد اسم ("هبة السيد إبراهيم")
+FATHER_WORDS_RAW = "السيد"
+
+
+def norm_ar(s: str) -> str:
+    return s.translate(AR_LETTERS)
+
+
+def _load_words(path) -> set:
+    try:
+        text = Path(path).read_text(encoding="utf-8")
+    except FileNotFoundError:
+        return set()
+    words = set()
+    for line in text.splitlines():
+        for w in line.split("#")[0].split():
+            words.add(norm_ar(w))
+    return words
+
+
+FIRST_NAMES = {norm_ar(w) for w in FIRST_NAMES_RAW.split()} | _load_words(
+    os.environ.get("GOVSHIELD_NAMES_EXTRA", _HERE / "names_extra.txt"))
+AMBIGUOUS = _load_words(os.environ.get("GOVSHIELD_NAMES_AMBIGUOUS", _HERE / "names_ambiguous.txt"))
+FIRST_NAMES |= AMBIGUOUS
+TITLES = {norm_ar(w) for w in TITLES_RAW.split()}
+KUNYA = {norm_ar(w) for w in KUNYA_RAW.split()}
+FATHER_WORDS = {norm_ar(w) for w in FATHER_WORDS_RAW.split()}
+WORD = re.compile(r"[\u0621-\u064A]+")
+
+
+def _adjacent(text, a_end, b_start):
+    return text[a_end:b_start].strip() == ""
+
+
+def _is_abd_compound(w: str) -> bool:
+    """عبدالله / عبدالرحمن / عبدالعزيز... (مكتوبة ملزوقة)."""
+    return w.startswith("عبد") and len(w) >= 6
+
+
+class NameRecognizer(Recognizer):
+    entity = "PERSON"
+    pack = "core"
+
+    def find(self, text, norm):
+        words = []
+        for m in WORD.finditer(text):
+            s, e, w = m.start(), m.end(), norm_ar(m.group())
+            # واو العطف اللازقة: "وأحمد" -> "أحمد" و"وأبو" -> "أبو"
+            if (w not in FIRST_NAMES and w not in KUNYA and w.startswith("\u0648")
+                    and (w[1:] in FIRST_NAMES or w[1:] in KUNYA)):
+                s, w = s + 1, w[1:]
+            if _is_abd_compound(w) and w not in FIRST_NAMES:
+                w = "عبد"
+            words.append([s, e, w])
+
+        # "عبد الرحمن" / "عبد الله": الكلمتين اسم واحد
+        merged, k = [], 0
+        while k < len(words):
+            cur = words[k]
+            if (cur[2] == "عبد" and k + 1 < len(words) and words[k + 1][2].startswith("ال")
+                    and _adjacent(text, cur[1], words[k + 1][0])):
+                merged.append([cur[0], words[k + 1][1], "عبد"])
+                k += 2
+            else:
+                merged.append(cur)
+                k += 1
+        words = [tuple(w) for w in merged]
+
+        results = []
+        i = 0
+        while i < len(words):
+            # كنية: أم/أبو/ابن/بنت + اسم
+            if (words[i][2] in KUNYA and i + 1 < len(words)
+                    and words[i + 1][2] in FIRST_NAMES
+                    and _adjacent(text, words[i][1], words[i + 1][0])):
+                j = i + 1
+                while (j + 1 < len(words) and j - i < 3
+                       and (words[j + 1][2] in FIRST_NAMES or words[j + 1][2] in FATHER_WORDS)
+                       and _adjacent(text, words[j][1], words[j + 1][0])):
+                    j += 1
+                s, e = words[i][0], words[j][1]
+                results.append(Detection("PERSON", s, e, text[s:e], 0.85, "dictionary"))
+                i = j + 1
+                continue
+
+            if words[i][2] in FIRST_NAMES:
+                j = i
+                while (j + 1 < len(words) and j - i < 3
+                       and (words[j + 1][2] in FIRST_NAMES or words[j + 1][2] in FATHER_WORDS)
+                       and _adjacent(text, words[j][1], words[j + 1][0])):
+                    j += 1
+                titled = (i > 0 and words[i - 1][2] in TITLES
+                          and _adjacent(text, words[i - 1][1], words[i][0]))
+                multi = (j - i + 1) >= 2
+                firm = any(words[x][2] not in AMBIGUOUS for x in range(i, j + 1))
+                if multi or titled:
+                    conf = 0.85
+                elif STRICT_NAMES and firm:
+                    conf = 0.6
+                elif STRICT_NAMES and AMBIGUOUS_MODE == "strict":
+                    conf = 0.5            # كلمة ملتبسة لوحدها: بتتحمي بس في الوضع الصارم
+                else:
+                    conf = None
+                if conf is not None:
+                    s, e = words[i][0], words[j][1]
+                    results.append(Detection("PERSON", s, e, text[s:e], conf, "dictionary"))
+                i = j + 1
+            else:
+                i += 1
+        return results
