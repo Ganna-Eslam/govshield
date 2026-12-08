@@ -1,0 +1,526 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>GovShield spike v5.0 self-test</title>
+<style>
+  body { font: 14px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; margin: 24px; color: #111; }
+  h1 { font-size: 18px; margin: 0 0 4px; }
+  p.note { color: #555; margin: 0 0 16px; }
+  li.pass { color: #14532d; }
+  li.fail { color: #7f1d1d; font-weight: 600; }
+  li.fail pre { font-weight: 400; color: #111; background: #fee; padding: 8px; overflow-x: auto; }
+  #summary { font-weight: 700; margin: 16px 0 8px; }
+</style>
+</head>
+<body>
+<h1>GovShield spike v5.0 self-test</h1>
+<p class="note">Open this file directly in Chrome (file://). No service needed: every HTTP call is stubbed.
+The restore engine is the one probe-main.js ships, not a copy.</p>
+<pre id="summary">running…</pre>
+<ol id="out"></ol>
+
+<script>
+  // The page's own network is stubbed BEFORE probe-main.js loads, so the spike
+  // captures the stub as its "real" fetch and nothing here touches the internet.
+  window.__net = { calls: [], next: null };
+  window.fetch = function (input, init) {
+    window.__net.calls.push({ input: String(input), init: init });
+    if (!window.__net.next) return Promise.reject(new Error("self-test: no stub response queued"));
+    try {
+      return Promise.resolve(window.__net.next(input, init));
+    } catch (e) {
+      return Promise.reject(e);
+    }
+  };
+</script>
+<script src="probe-main.js"></script>
+<script>
+// CASES-START
+(function () {
+  const results = [];
+  const PHONE = "01012345678";
+  const NID = "29801011234567";
+
+  function check(cond, msg) {
+    if (!cond) throw new Error(msg);
+  }
+
+  function sseResponse(chunks) {
+    const enc = new TextEncoder();
+    const list = Array.isArray(chunks) ? chunks : [chunks];
+    const stream = new ReadableStream({
+      start(c) {
+        for (const chunk of list) c.enqueue(enc.encode(chunk));
+        c.close();
+      }
+    });
+    return new Response(stream, { status: 200, headers: { "content-type": "text/event-stream" } });
+  }
+
+  function event(obj) {
+    return "data: " + JSON.stringify(obj) + "\n\n";
+  }
+
+  // What the page ends up holding after it applies the streamed appends, in order.
+  function joinAppends(sseText) {
+    let out = "";
+    for (const line of sseText.split("\n")) {
+      if (!line.startsWith("data: ")) continue;
+      let obj;
+      try { obj = JSON.parse(line.slice(6)); } catch (e) { continue; }
+      const patches = obj && Array.isArray(obj.v) ? obj.v : [];
+      for (const p of patches) {
+        if (p && p.o === "append" && typeof p.v === "string") out += p.v;
+      }
+    }
+    return out;
+  }
+
+  const TOKENS = { "[[PHONE_1]]": PHONE, "[[NID_2]]": NID };
+
+  async function restore(chunks, mapping) {
+    const restorer = window.GovShieldSpike.createSseRestorer(mapping || TOKENS);
+    const stream = sseResponse(chunks).body.pipeThrough(restorer);
+    return await new Response(stream).text();
+  }
+
+  async function run(name, fn) {
+    try {
+      await fn();
+      results.push({ name, ok: true });
+    } catch (e) {
+      results.push({ name, ok: false, error: (e && e.stack) || String(e) });
+    }
+  }
+
+  const cases = [];
+  function test(name, fn) { cases.push([name, fn]); }
+
+  // ---------------- restore engine (the v4.2 cases) ----------------
+
+  test("restore: whole token in one append patch", async () => {
+    const out = await restore(event({ o: "patch", v: [{ p: "/message/content/parts/0", o: "append", v: "call me on [[PHONE_1]] now" }] }));
+    check(out.indexOf(PHONE) !== -1, "restored phone missing: " + out);
+    check(out.indexOf("[[PHONE_1]]") === -1, "token survived: " + out);
+  });
+
+  test("restore: token split across two events", async () => {
+    const out = await restore([
+      event({ o: "patch", v: [{ p: "/message/content/parts/0", o: "append", v: "call [[PHO" }] }),
+      event({ o: "patch", v: [{ p: "/message/content/parts/0", o: "append", v: "NE_1]] now" }] })
+    ]);
+    // the page applies the appends in order, so the joined text is what it shows
+    const shown = joinAppends(out);
+    check(shown === "call " + PHONE + " now", "split token not restored, page would show: " + JSON.stringify(shown));
+    check(out.indexOf("[[") === -1, "token fragment left behind: " + out);
+  });
+
+  test("restore: message object delta (content parts + constants + fallbackMarkdown)", async () => {
+    const out = await restore(event({
+      v: {
+        message: {
+          content: { parts: ["your id is [[NID_2]]"] },
+          metadata: { model_dil_v2: { constants: { "0": "your id is [[NID_2]]" }, fallbackMarkdown: "your id is [[NID_2]]\n" } }
+        }
+      }
+    }));
+    check(out.indexOf("[[NID_2]]") === -1, "token survived in a message object: " + out);
+    check((out.match(new RegExp(NID, "g")) || []).length === 3, "expected the id in parts, constants and fallbackMarkdown: " + out);
+  });
+
+  test("restore: input_message echo", async () => {
+    const out = await restore(event({ v: { input_message: { content: { parts: ["my id [[NID_2]]"] } } } }));
+    check(out.indexOf("my id " + NID) !== -1, "echo not restored: " + out);
+    check(out.indexOf("[[NID_2]]") === -1, "token survived in the echo: " + out);
+  });
+
+  test("restore: sparse constants append", async () => {
+    const out = await restore(event({ o: "patch", v: [{ p: "/message/metadata/model_dil_v2/constants", o: "append", v: { "0": "[[PHONE_1]]" } }] }));
+    check(out.indexOf(PHONE) !== -1, "sparse slot not restored: " + out);
+    check(out.indexOf("[[PHONE_1]]") === -1, "token survived in a sparse slot: " + out);
+  });
+
+  test("restore: event without a trailing blank line is still rewritten", async () => {
+    const out = await restore("data: " + JSON.stringify({ o: "patch", v: [{ p: "/message/content/parts/0", o: "append", v: "[[PHONE_1]]" }] }));
+    check(out.indexOf(PHONE) !== -1, "final unterminated event not restored: " + out);
+  });
+
+  test("restore: a held partial token is flushed, not dropped", async () => {
+    const out = await restore(event({ o: "patch", v: [{ p: "/message/content/parts/0", o: "append", v: "tail [[PHO" }] }));
+    check(out.indexOf("[[PHO") !== -1, "held tail was lost instead of flushed: " + out);
+  });
+
+  test("restore: non-JSON data passes through byte for byte", async () => {
+    const out = await restore('data: "v1"\n\ndata: [DONE]\n\n');
+    check(out === 'data: "v1"\n\ndata: [DONE]\n\n', "passthrough changed the bytes: " + JSON.stringify(out));
+  });
+
+  test("restore: two different tokens in one string", async () => {
+    const out = await restore(event({ o: "patch", v: [{ p: "/message/content/parts/0", o: "append", v: "[[PHONE_1]] and [[NID_2]]" }] }));
+    check(out.indexOf(PHONE) !== -1 && out.indexOf(NID) !== -1, "not both restored: " + out);
+  });
+
+  // ---------------- test hook (v4.2, still available) ----------------
+
+  test("test hook: PINEAPPLE -> [[PERSON_TEST]] and BLOCKME blocks", async () => {
+    const api = window.GovShieldSpike;
+    const body = JSON.stringify({ messages: [{ content: { parts: ["I like PINEAPPLE"] } }] });
+    const t = api.maskConversation(body, null);
+    check(t.replaced === 1, "PINEAPPLE was not replaced");
+    check(JSON.parse(t.body).messages[0].content.parts[0] === "I like [[PERSON_TEST]]", "hook body wrong: " + t.body);
+    check(t.map.get("[[PERSON_TEST]]") === "PINEAPPLE", "hook map wrong");
+    const b = api.maskConversation(JSON.stringify({ messages: [{ content: { parts: ["BLOCKME"] } }] }), null);
+    check(b.blocked === true, "BLOCKME did not block");
+  });
+
+  // ---------------- service contract (HTTP stubbed) ----------------
+
+  function conversationBody(partsPerMessage) {
+    return JSON.stringify({
+      action: "next",
+      messages: partsPerMessage.map((parts) => ({ author: { role: "user" }, content: { content_type: "text", parts } }))
+    });
+  }
+
+  const okService = {
+    status: "protected",
+    outbound_allowed: true,
+    detections_count: 2,
+    safe_texts: ["call me on [[PHONE_1]]", "and my id is [[NID_2]]"],
+    mapping: { "[[PHONE_1]]": PHONE, "[[NID_2]]": NID }
+  };
+
+  test("service: request body is masked, reply is restored with the returned map", async () => {
+    const api = window.GovShieldSpike;
+    const seen = [];
+    api.setTransport((texts) => { seen.push(texts.slice()); return Promise.resolve(okService); });
+
+    window.__net.calls = [];
+    window.__net.next = () => sseResponse([
+      event({ o: "patch", v: [{ p: "/message/content/parts/0", o: "append", v: "ok, [[PHONE_1]] and [[NID_2]]" }] }),
+      "data: [DONE]\n\n"
+    ]);
+
+    const res = await window.fetch("https://chatgpt.com/backend-api/f/conversation", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: conversationBody([["call me on " + PHONE], ["and my id is " + NID]])
+    });
+
+    check(seen.length === 1, "expected one service call for the send, got " + seen.length);
+    check(seen[0].length === 2, "expected both message parts to go to the service, got " + seen[0].length);
+    check(seen[0][0].indexOf(PHONE) !== -1, "the service did not receive the raw text");
+
+    check(window.__net.calls.length === 1, "the send did not go out");
+    const sent = JSON.parse(window.__net.calls[0].init.body);
+    const sentText = JSON.stringify(sent);
+    check(sentText.indexOf(PHONE) === -1, "the raw phone number went out in the request body");
+    check(sentText.indexOf(NID) === -1, "the raw national id went out in the request body");
+    check(sent.messages[0].content.parts[0] === "call me on [[PHONE_1]]", "first part not masked: " + sent.messages[0].content.parts[0]);
+    check(sent.messages[1].content.parts[0] === "and my id is [[NID_2]]", "second part not masked: " + sent.messages[1].content.parts[0]);
+
+    const text = await res.text();
+    check(text.indexOf(PHONE) !== -1 && text.indexOf(NID) !== -1, "reply not restored: " + text);
+    check(text.indexOf("[[PHONE_1]]") === -1 && text.indexOf("[[NID_2]]") === -1, "token survived into the page: " + text);
+    api.setTransport(null);
+  });
+
+  test("service: unreachable means nothing is sent and the send is blocked", async () => {
+    const api = window.GovShieldSpike;
+    api.setTransport(() => Promise.reject(new Error("the local GovShield service at http://127.0.0.1:8000/api/v1/protect/text is not reachable")));
+    window.__net.calls = [];
+    let rejected = false;
+    try {
+      await window.fetch("https://chatgpt.com/backend-api/f/conversation", {
+        method: "POST",
+        body: conversationBody([["call me on " + PHONE]])
+      });
+    } catch (e) {
+      rejected = true;
+    }
+    check(rejected, "the send was not blocked");
+    check(window.__net.calls.length === 0, "the request went out with raw text after the service failed");
+    check(api.lastBlock().indexOf("not reachable") !== -1, "no block reason recorded: " + api.lastBlock());
+    if (typeof document !== "undefined" && document.querySelector) {
+      const banner = document.querySelector('[data-govshield="banner"]');
+      check(!!banner, "no visible banner in the page");
+      check(banner.textContent.indexOf("blocked this send") !== -1, "banner text unclear: " + banner.textContent);
+    }
+    api.setTransport(null);
+  });
+
+  test("service: an HTTP error is blocked, not sent", async () => {
+    const api = window.GovShieldSpike;
+    api.setTransport(() => Promise.reject(new Error("the local GovShield service answered HTTP 500")));
+    window.__net.calls = [];
+    let rejected = false;
+    try {
+      await window.fetch("https://chatgpt.com/backend-api/f/conversation", { method: "POST", body: conversationBody([["x " + PHONE]]) });
+    } catch (e) { rejected = true; }
+    check(rejected, "the send was not blocked on an HTTP error");
+    check(window.__net.calls.length === 0, "the request went out after an HTTP error");
+    api.setTransport(null);
+  });
+
+  test("service: a refusal (blocked status) is blocked, not sent", async () => {
+    const api = window.GovShieldSpike;
+    api.setTransport(() => Promise.resolve({ status: "blocked", outbound_allowed: false, reason: "secret detected" }));
+    window.__net.calls = [];
+    let rejected = false;
+    try {
+      await window.fetch("https://chatgpt.com/backend-api/f/conversation", { method: "POST", body: conversationBody([["password: hunter2"]]) });
+    } catch (e) { rejected = true; }
+    check(rejected, "the send was not blocked on a refusal");
+    check(window.__net.calls.length === 0, "the request went out after a refusal");
+    check(api.lastBlock().indexOf("secret detected") !== -1, "the reason was not carried through: " + api.lastBlock());
+    api.setTransport(null);
+  });
+
+  test("service: masked text without a token map is blocked", async () => {
+    const api = window.GovShieldSpike;
+    api.setTransport(() => Promise.resolve({ status: "protected", outbound_allowed: true, safe_texts: ["call me on [[PHONE_1]]"] }));
+    window.__net.calls = [];
+    let rejected = false;
+    try {
+      await window.fetch("https://chatgpt.com/backend-api/f/conversation", { method: "POST", body: conversationBody([["call me on " + PHONE]]) });
+    } catch (e) { rejected = true; }
+    check(rejected, "a send that could never be restored was allowed");
+    check(window.__net.calls.length === 0, "the request went out with an unrestorable body");
+    api.setTransport(null);
+  });
+
+  test("service: a count mismatch between parts and masked texts is blocked", async () => {
+    const api = window.GovShieldSpike;
+    api.setTransport(() => Promise.resolve({
+      status: "protected", outbound_allowed: true,
+      safe_texts: ["call me on [[PHONE_1]]"], mapping: { "[[PHONE_1]]": PHONE }
+    }));
+    window.__net.calls = [];
+    let rejected = false;
+    try {
+      await window.fetch("https://chatgpt.com/backend-api/f/conversation", {
+        method: "POST",
+        body: conversationBody([["call me on " + PHONE], ["and my id is " + NID]])
+      });
+    } catch (e) { rejected = true; }
+    check(rejected, "a short answer from the service was accepted");
+    check(window.__net.calls.length === 0, "the request went out with a half-masked body");
+    api.setTransport(null);
+  });
+
+  test("service: a request body that cannot be read is blocked, not sent", async () => {
+    const api = window.GovShieldSpike;
+    api.setTransport(() => Promise.resolve(okService));
+    window.__net.calls = [];
+    let rejected = false;
+    try {
+      await window.fetch(new Request("https://chatgpt.com/backend-api/f/conversation", { method: "POST", body: conversationBody([["call me on " + PHONE]]) }));
+    } catch (e) { rejected = true; }
+    check(rejected, "a request whose body could not be read was sent unmasked");
+    check(window.__net.calls.length === 0, "the request went out without being masked");
+    api.setTransport(null);
+  });
+
+  test("service: a later successful send clears the banner", async () => {
+    const api = window.GovShieldSpike;
+    api.setTransport(() => Promise.resolve({
+      status: "protected", outbound_allowed: true, detections_count: 1,
+      safe_texts: ["call me on [[PHONE_1]]"], mapping: { "[[PHONE_1]]": PHONE }
+    }));
+    window.__net.calls = [];
+    window.__net.next = () => sseResponse([event({ o: "patch", v: [{ p: "/message/content/parts/0", o: "append", v: "[[PHONE_1]]" }] })]);
+    const res = await window.fetch("https://chatgpt.com/backend-api/f/conversation", {
+      method: "POST",
+      body: conversationBody([["call me on " + PHONE]])
+    });
+    check(window.__net.calls.length === 1, "the send did not go out after the service recovered");
+    check((await res.text()).indexOf(PHONE) !== -1, "reply not restored");
+    if (typeof document !== "undefined" && document.querySelector) {
+      check(!document.querySelector('[data-govshield="banner"]'), "the old banner is still on screen");
+    }
+    api.setTransport(null);
+  });
+
+  test("stored conversation: tokens from two different requests come back restored", async () => {
+    const api = window.GovShieldSpike;
+    // request 1 issued PHONE_1, request 2 issued NID_2; the stored conversation holds both
+    api.setMapTransport(() => Promise.resolve({ mapping: { "[[PHONE_1]]": PHONE, "[[NID_2]]": NID } }));
+    window.__net.calls = [];
+    const fixture = JSON.stringify({
+      id: "6b13f268-50c4-83ea-839d-43fc0e3a6f19",
+      title: "call me on [[PHONE_1]]",
+      mapping: null,
+      current_node: { message: { content: { parts: ["ok, [[PHONE_1]] and [[NID_2]]"] } } }
+    });
+    window.__net.next = () => new Response(fixture, { status: 200, headers: { "content-type": "application/json", "content-length": String(fixture.length) } });
+
+    const res = await window.fetch("https://chatgpt.com/backend-api/conversations/6b13f268-50c4-83ea-839d-43fc0e3a6f19");
+    const text = await res.text();
+    check(text.indexOf(PHONE) !== -1, "token from the first request was not restored: " + text);
+    check(text.indexOf(NID) !== -1, "token from the second request was not restored: " + text);
+    check(text.indexOf("[[") === -1, "a token survived into the page: " + text);
+    check(!res.headers.get("content-length"), "content-length was left on a rewritten body");
+    check(JSON.parse(text).title === "call me on " + PHONE, "title field not rewritten: " + JSON.parse(text).title);
+    api.setMapTransport(null);
+  });
+
+  test("stored conversation: the list endpoint gets the map for every conversation", async () => {
+    const api = window.GovShieldSpike;
+    let askedFor = "unset";
+    api.setMapTransport((conversationId) => {
+      askedFor = conversationId;
+      return Promise.resolve({ mapping: { "[[PHONE_1]]": PHONE } });
+    });
+    window.__net.calls = [];
+    const fixture = JSON.stringify({ items: [{ id: "a", title: "[[PHONE_1]]" }, { id: "b", title: "plain" }] });
+    window.__net.next = () => new Response(fixture, { status: 200, headers: { "content-type": "application/json" } });
+
+    const res = await window.fetch("https://chatgpt.com/backend-api/conversations?offset=0&limit=28");
+    const text = await res.text();
+    check(askedFor === "", "the list asked for a conversation id: " + JSON.stringify(askedFor));
+    check(text.indexOf(PHONE) !== -1, "list entry not restored: " + text);
+    check(text.indexOf("[[") === -1, "a token survived in the list: " + text);
+    api.setMapTransport(null);
+  });
+
+  test("stored conversation: an unknown token passes through untouched and is logged once", async () => {
+    const api = window.GovShieldSpike;
+    api.setMapTransport(() => Promise.resolve({ mapping: { "[[PHONE_1]]": PHONE } }));
+    const warns = [];
+    const realWarn = console.warn;
+    console.warn = function () { warns.push(Array.prototype.slice.call(arguments).join(" ")); };
+    try {
+      const fixture = JSON.stringify({ id: "c", parts: ["an old token [[PHONE_DEAD]] from before the install"] });
+      window.__net.next = () => new Response(fixture, { status: 200, headers: { "content-type": "application/json" } });
+      window.__net.calls = [];
+      const res = await window.fetch("https://chatgpt.com/backend-api/conversations/c");
+      const text = await res.text();
+      check(text === fixture, "an unknown token was altered instead of passed through: " + text);
+      check(warns.length === 1, "expected exactly one warning, got " + warns.length);
+      check(warns[0].indexOf("cannot be restored") !== -1, "the warning does not say what happened: " + warns[0]);
+      // a second read of the same conversation must not warn again
+      window.__net.next = () => new Response(fixture, { status: 200, headers: { "content-type": "application/json" } });
+      await (await window.fetch("https://chatgpt.com/backend-api/conversations/c")).text();
+      check(warns.length === 1, "the warning repeated for the same conversation: " + warns.length);
+    } finally {
+      console.warn = realWarn;
+      api.setMapTransport(null);
+    }
+  });
+
+  test("stored conversation: a response that is not JSON is passed through untouched", async () => {
+    const api = window.GovShieldSpike;
+    api.setMapTransport(() => Promise.resolve({ mapping: { "[[PHONE_1]]": PHONE } }));
+    window.__net.calls = [];
+    const body = "not json at all [[PHONE_1]]";
+    window.__net.next = () => new Response(body, { status: 200, headers: { "content-type": "text/plain" } });
+    const res = await window.fetch("https://chatgpt.com/backend-api/conversations/d");
+    check((await res.text()) === body, "a non-JSON body was changed");
+    api.setMapTransport(null);
+  });
+
+  test("stored conversation: no known tokens leaves the body byte for byte", async () => {
+    const api = window.GovShieldSpike;
+    api.setMapTransport(() => Promise.resolve({ mapping: {} }));
+    window.__net.calls = [];
+    const body = JSON.stringify({ id: "e", parts: ["hello"] });
+    let reads = 0;
+    window.__net.next = () => {
+      reads++;
+      return new Response(body, { status: 200, headers: { "content-type": "application/json" } });
+    };
+    const res = await window.fetch("https://chatgpt.com/backend-api/conversations/e");
+    check((await res.text()) === body, "the body changed with nothing to restore");
+    api.setMapTransport(null);
+  });
+
+  test("stored conversation: an empty map still warns about tokens it cannot resolve", async () => {
+    const api = window.GovShieldSpike;
+    api.setMapTransport(() => Promise.resolve({ mapping: {} }));
+    const warns = [];
+    const realWarn = console.warn;
+    console.warn = function () { warns.push(Array.prototype.slice.call(arguments).join(" ")); };
+    try {
+      const fixture = JSON.stringify({ id: "f", parts: ["an old [[PHONE_1111]] from before the map existed"] });
+      window.__net.next = () => new Response(fixture, { status: 200, headers: { "content-type": "application/json" } });
+      const res = await window.fetch("https://chatgpt.com/backend-api/conversations/f2");
+      check((await res.text()) === fixture, "the body changed with an empty map");
+      check(warns.length === 1 && warns[0].indexOf("cannot be restored") !== -1, "an empty map stayed silent: " + warns.length);
+    } finally {
+      console.warn = realWarn;
+      api.setMapTransport(null);
+    }
+  });
+
+  test("stale extension context: the send is blocked and the page says to reload", async () => {
+    const api = window.GovShieldSpike;
+    let calls = 0;
+    api.setTransport(() => { calls++; return Promise.reject(new Error("Extension context invalidated.")); });
+    window.__net.calls = [];
+    let rejected = false;
+    try {
+      await window.fetch("https://chatgpt.com/backend-api/f/conversation", { method: "POST", body: conversationBody([["call me on " + PHONE]]) });
+    } catch (e) { rejected = true; }
+    check(rejected, "the send was not blocked");
+    check(window.__net.calls.length === 0, "the request went out after the context was invalidated");
+    check(/reload/i.test(api.lastBlock()), "the reason does not tell her to reload: " + api.lastBlock());
+    check(api.lastBlock().indexOf("Extension context invalidated") === -1, "the raw Chrome error was shown instead of the explanation");
+
+    // the page is stale until it is reloaded, so the next send fails fast
+    let rejected2 = false;
+    try {
+      await window.fetch("https://chatgpt.com/backend-api/f/conversation", { method: "POST", body: conversationBody([["again " + PHONE]]) });
+    } catch (e) { rejected2 = true; }
+    check(rejected2 && calls === 1, "the second send still went to the bridge (" + calls + " call(s))");
+    check(window.__net.calls.length === 0, "the second send went out");
+
+    api.setTransport(null);
+    api.__resetStale();
+  });
+
+  test("diag reports what this page can restore with", async () => {
+    const api = window.GovShieldSpike;
+    api.setMapTransport(() => Promise.resolve({ mapping: { "[[PHONE_1]]": PHONE, "[[NID_2]]": NID } }));
+    const d = await api.diag();
+    check(d.version === "v5.2", "diag reports the wrong version: " + d.version);
+    check(d.mode === "service", "diag reports the wrong mode: " + d.mode);
+    check(d.tokensForThisConversation === 2, "diag did not read the map: " + JSON.stringify(d));
+    api.setMapTransport(null);
+  });
+
+  window.__runCases = async function () {
+    results.length = 0;
+    for (const [name, fn] of cases) await run(name, fn);
+    const failed = results.filter((r) => !r.ok).length;
+    return { total: results.length, failed, results };
+  };
+})();
+// CASES-END
+</script>
+<script>
+  window.__runCases().then(function (r) {
+    const out = document.getElementById("out");
+    const summary = document.getElementById("summary");
+    summary.textContent = r.failed === 0
+      ? "PASS " + r.total + "/" + r.total
+      : "FAIL " + r.failed + " of " + r.total;
+    summary.style.color = r.failed === 0 ? "#14532d" : "#7f1d1d";
+    for (const item of r.results) {
+      const li = document.createElement("li");
+      li.className = item.ok ? "pass" : "fail";
+      li.textContent = (item.ok ? "PASS " : "FAIL ") + item.name;
+      if (!item.ok) {
+        const pre = document.createElement("pre");
+        pre.textContent = item.error;
+        li.appendChild(pre);
+      }
+      out.appendChild(li);
+    }
+    window.__govshieldTestResults = r;
+  }).catch(function (e) {
+    document.getElementById("summary").textContent = "the self-test itself crashed: " + e;
+  });
+</script>
+</body>
+</html>
