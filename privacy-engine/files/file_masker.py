@@ -26,6 +26,7 @@ for _sub in ("detection", "masking", "validation"):
 
 from base import Detection          # noqa: E402
 from detect import detect, norm_ar  # noqa: E402
+from egypt_detectors import find_address_spans  # noqa: E402
 from validate import validate       # noqa: E402
 
 TOKEN_RE = re.compile(r"\[\[[A-Z]+_[0-9A-F]{1,8}\]\]")
@@ -78,23 +79,11 @@ def classify_header(header, overrides=None):
 
 
 # ---------------------------------------------------------------- address recognizer
-_W = r"[\u0621-\u064A\u0660-\u06690-9A-Za-z]+"
-_AR_KW = (r"(?:شارع|ش(?=\s)|حي|ميدان|طريق|كورنيش|عمارة|عماره|برج|مدينة|مدينه|"
-          r"قرية|قريه|محافظة|محافظه|منطقة|منطقه|عزبة|عزبه|نجع|كفر)")
-AR_ADDRESS = re.compile(
-    r"(?<![\u0621-\u064A])(?:(?:\d+|[\u0660-\u0669]+)\s+)?" + _AR_KW +
-    r"\s+" + _W + r"(?:[\s,،\-]+" + _W + r"){0,5}")
-EN_ADDRESS = re.compile(
-    r"\b\d{1,5}\s+(?:[A-Za-z][A-Za-z.'-]*\s+){1,4}"
-    r"(?:Street|St|Road|Rd|Avenue|Ave|Boulevard|Blvd|Lane|Ln)\b\.?", re.IGNORECASE)
-
-
+# نفس كاشف العنوان اللي في محرك الكشف (privacy-engine/detection/egypt_detectors.py)،
+# عشان النص والملفات يستخدموا نفس القواعد بالظبط.
 def find_addresses(text):
-    out = []
-    for rx in (AR_ADDRESS, EN_ADDRESS):
-        for m in rx.finditer(text):
-            out.append(Detection("ADDRESS", m.start(), m.end(), m.group(), 0.8, "regex"))
-    return out
+    return [Detection("ADDRESS", s, e, text[s:e], 0.8, "context")
+            for s, e in find_address_spans(text)]
 
 
 STRUCTURED = {"NID", "PHONE", "EMAIL", "CARD", "IBAN", "SECRET"}

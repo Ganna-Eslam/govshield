@@ -700,6 +700,7 @@ COLORS = {
     "PERSON": "#ffd54f",
     "NID": "#ff8a80",
     "PHONE": "#80d8ff",
+    "LANDLINE": "#80cbc4",
     "EMAIL": "#b9f6ca",
     "CARD": "#ea80fc",
     "IBAN": "#ccff90",

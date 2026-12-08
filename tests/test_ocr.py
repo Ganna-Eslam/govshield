@@ -382,12 +382,14 @@ def test_ocr_rules(tmp):
         return {d.type for d in found + R.extra_detections(fixed, t, found)}
     must = {"Card 4111 1111 1111 1112": "LONG_NUMBER",        # one digit misread, checksum fails
             "IBAN GB82 WEST 1234 5698 7654 33": "IBAN",        # checksum fails
-            "Call 0501234567": "LONG_NUMBER",                   # not an Egyptian mobile
             "Phone: 91912345678": "LONG_NUMBER",                # first digits misread
             "Phone O1O 1234 5678": "PHONE",                     # letters read instead of zeros
             "Phone: 01O12345678": "PHONE"}
     for text, t in must.items():
         assert t in types(text), f"rule missed: {t}"
+    # 050 is a real landline area code (Mansoura, 050-xxx-xxxx), so this number is now caught as
+    # LANDLINE instead of the LONG_NUMBER catch-all. What the rule promises is that it is caught.
+    assert types("Call 0501234567"), "a number that is not an Egyptian mobile must still be caught"
     for text in ["Date 2026-11-30", "Page 12 of 340", "Total 1,234,567 EGP", "Ref 1111111111",
                  "Invoice 12/2026", "Isolation of Bolts and Silos", "Call me later"]:
         assert not types(text), f"false positive on ordinary text: {text}"

@@ -37,14 +37,38 @@ NID = RegexRecognizer(
     pack="core", validator=nid_ok, confidence=0.9, invalid_confidence=0.7)
 
 # ---------------- تليفون أرضي ----------------
-# 02 + 8 أرقام (القاهرة/الجيزة) | 03 + 7 (إسكندرية) | كود محافظة 2 رقم + 7
+# 02 + 8 أرقام (القاهرة/الجيزة) | 03 + 7 (إسكندرية) | كود محافظة (0XX) + 7 أرقام
+# أكواد المحافظات المعروفة بس (مش أي رقمين)، عشان رقم عشوائي ميتحسبش أرضي.
+LANDLINE_AREAS = {
+    "40", "45", "46", "47", "48", "50", "55", "57",
+    "62", "64", "65", "66", "68", "69",
+    "82", "84", "86", "88", "89",
+    "92", "93", "95", "96", "97",
+}
+_LL_AREAS = "|".join(sorted(LANDLINE_AREAS))
+
+
+def landline_ok(s: str) -> bool:
+    """مرحلة التحقق: كود محافظة معروف + عدد الأرقام الصح للكود."""
+    d = re.sub(r"\D", "", s)
+    if d.startswith("20"):        # +20 2 2345 6789
+        d = "0" + d[2:]
+    if not d.startswith("0"):
+        return False
+    if d.startswith("02"):        # القاهرة/الجيزة: 8 أرقام بعد الكود
+        return len(d) == 10
+    if d.startswith("03"):        # إسكندرية: 7 أرقام بعد الكود
+        return len(d) == 9
+    return len(d) == 10 and d[1:3] in LANDLINE_AREAS
+
+
 LANDLINE = RegexRecognizer(
     "LANDLINE",
     r"(?<![\d+])\(?(?:\+?20[\s\-]?|0)"
     r"(?:2\)?(?:[\s\-.]?\d){8}"
     r"|3\)?(?:[\s\-.]?\d){7}"
-    r"|(?:4\d|5\d|6[2-9]|8[2-9]|9[2-7])\)?(?:[\s\-.]?\d){7})(?!\d)",
-    pack="core", confidence=0.9)
+    rf"|(?:{_LL_AREAS})\)?(?:[\s\-.]?\d){{7}})(?!\d)",
+    pack="core", validator=landline_ok, confidence=0.9, invalid_confidence=0.7)
 
 # ---------------- لوحات السيارات ----------------
 _L = "[أاإبجدرسصطعفقكلمنهوىي]"
@@ -96,5 +120,181 @@ PASSPORT_CTX = ContextRecognizer(
 PASSPORT_SHAPE = RegexRecognizer(
     "PASSPORT", r"(?<![A-Za-z0-9])[A-Z]\d{8}(?![A-Za-z0-9])", pack="core", confidence=0.6)
 
+# ---------------- العنوان ----------------
+# عنوان = كلمة دالة (شارع/عمارة/شقة/Street/Flat...) + رقم في نفس المقطع، وبعدها أجزاء
+# العنوان لو هي كلمة دالة أو مكان معروف (الدقي، الجيزة).
+# محافظ عن قصد: كلمة دالة من غير رقم = مش عنوان ("مشيت في شارع طويل" متتحسبش عنوان).
+_AR_L = "\u0621-\u064A"
+
+_ADDR_AR_ANCHOR = (
+    "شارع|عمارة|عماره|برج|ميدان|طريق|كورنيش|حي|منطقة|منطقه|قرية|قريه|"
+    "عزبة|عزبه|نجع|مدخل|عقار|بناية|بنايه|مجمع|كمبوند|فيلا|بلوك|شقة|شقه"
+)
+_ADDR_AR_CONT = "الدور|دور|الطابق|طابق|" + _ADDR_AR_ANCHOR
+_ADDR_EN_STREET = ("Street|St|Road|Rd|Avenue|Ave|Boulevard|Blvd|Lane|Ln|"
+                   "Square|Sq|Corniche|Cornish")
+_ADDR_EN_ANCHOR = "Flat|Apartment|Apt|Floor|Fl|Villa|Building|Bldg|" + _ADDR_EN_STREET
+# كلمات مش أسماء شوارع: "3 of the Road" مش عنوان
+_EN_NOT_NAME = ("of|the|a|an|and|in|on|at|to|for|from|with|by|is|are|was|were|be|"
+                "this|that|these|those|it|its|as|per|via|or|not|but|all|any|each|every")
+
+# محافظات ومناطق معروفة. بتستخدم بس كامتداد بعد كلمة دالة، عشان "أنا من الجيزة"
+# لوحدها متتحسبش عنوان.
+_ADDR_PLACES_AR = [
+    "القاهرة", "الجيزة", "الإسكندرية", "الاسكندرية", "القليوبية", "الشرقية",
+    "الدقهلية", "البحيرة", "المنوفية", "الغربية", "دمياط", "بورسعيد",
+    "الإسماعيلية", "الاسماعيلية", "السويس", "حلوان", "الفيوم", "المنيا",
+    "أسيوط", "اسيوط", "سوهاج", "قنا", "الأقصر", "الاقصر", "أسوان", "اسوان",
+    "مطروح", "الدقي", "المهندسين", "الزمالك", "المعادي", "مصر الجديدة",
+    "هليوبوليس", "مدينة نصر", "شبرا", "شبرا الخيمة", "الهرم", "فيصل", "العجوزة",
+    "المقطم", "بولاق", "السيدة زينب", "التجمع الخامس", "الشيخ زايد", "العبور",
+    "الشروق", "حدائق الأهرام", "جاردن سيتي", "روكسي", "مصر القديمة", "إمبابة",
+    "الوراق", "المنيب", "دار السلام", "التبين", "طرة", "المعصرة", "القطامية",
+    "الرحاب", "مدينتي", "طنطا", "المنصورة", "دمنهور", "الزقازيق", "بنها",
+    "شبين الكوم", "المحلة", "الغردقة", "شرم الشيخ", "الجونة", "العين السخنة",
+]
+_ADDR_PLACES_EN = [
+    "Cairo", "Giza", "Alexandria", "Dokki", "Mohandessin", "Zamalek", "Maadi",
+    "Heliopolis", "Nasr City", "Shubra", "Haram", "Faisal", "Agouza", "Mokattam",
+    "Downtown", "Bulaq", "Old Cairo", "New Cairo", "Fifth Settlement",
+    "Sheikh Zayed", "6th of October", "Obour", "Shorouk", "Badr", "Garden City",
+    "Helwan", "Imbaba", "Katameya", "Rehab", "Madinaty", "Mansoura", "Tanta",
+    "Damanhour", "Zagazig", "Banha", "Port Said", "Suez", "Ismailia", "Aswan",
+    "Luxor", "Hurghada", "Sharm El Sheikh", "El Gouna", "Fayoum", "Minya",
+    "Sohag", "Assiut", "Qena", "Damietta", "Mahalla",
+]
+
+
+def _alt(words):
+    return "|".join(sorted((re.escape(w) for w in words), key=len, reverse=True))
+
+
+_ADDR_PLACES = re.compile(
+    "(?:" + _alt(_ADDR_PLACES_AR) + "(?![" + _AR_L + "]))"
+    "|(?:(?<![A-Za-z])(?:" + _alt(_ADDR_PLACES_EN) + ")(?![A-Za-z]))",
+    re.IGNORECASE)
+
+# رقم + كلمة دالة ("12 شارع"، "7 Nile Corniche")
+_ADDR_NUM_AR = re.compile(r"(?<!\d)(\d{1,4})[ \t]+(?:" + _ADDR_AR_ANCHOR + "|ش)(?![" + _AR_L + "])")
+_ADDR_NUM_EN = re.compile(
+    r"(?<!\d)(\d{1,4})(?:\s+(?!(?:" + _EN_NOT_NAME + r")\b)[A-Za-z][A-Za-z.'\-]*){1,4}"
+    r"\s+(?:" + _ADDR_EN_STREET + r")(?![A-Za-z])", re.IGNORECASE)
+# كلمة دالة + رقم ("عمارة 7"، "شقة 12"، "Flat 12"، "شارع التحرير 12")
+_ADDR_ANCHOR_NUM = re.compile(
+    r"(?<![" + _AR_L + r"A-Za-z])(?:" + _ADDR_AR_ANCHOR + "|" + _ADDR_EN_ANCHOR + r")"
+    r"(?![" + _AR_L + r"A-Za-z])(?:\s+(?:رقم|no\.?|number))?"
+    r"(?:\s+[" + _AR_L + r"A-Za-z][" + _AR_L + r"A-Za-z.'\-]*){0,2}\s+\d{1,4}(?!\d)",
+    re.IGNORECASE)
+_ADDR_ORD_FLOOR = re.compile(r"(?<!\d)\d{1,2}(?:st|nd|rd|th)\s+(?:floor|fl)(?![A-Za-z])",
+                             re.IGNORECASE)
+# كلمة دالة + مكان معروف من غير رقم ("برج النيل كورنيش المعادي"، "شارع الهرم")
+_ADDR_ANCHOR_PLACE = re.compile(
+    r"(?<![" + _AR_L + r"A-Za-z])(?:" + _ADDR_AR_ANCHOR + "|" + _ADDR_EN_ANCHOR + r")"
+    r"(?![" + _AR_L + r"A-Za-z])(?:\s+\S+){0,4}\s+(?:" + _ADDR_PLACES.pattern + r")",
+    re.IGNORECASE)
+_ADDR_CONT = re.compile(
+    r"(?<![" + _AR_L + r"A-Za-z])(?:" + _ADDR_AR_CONT + "|" + _ADDR_EN_ANCHOR + r")"
+    r"(?![" + _AR_L + r"A-Za-z])", re.IGNORECASE)
+
+# كلمة بتقفل العنوان: بعدها كلام تاني مش عنوان
+_ADDR_STOP = re.compile(
+    r"^(?:[وفث]?(?:موبايل|موبايله|موبايلي|موبيل|تليفون|تليفونه|تليفوني|هاتف|هاتفه|هاتفي"
+    r"|رقم|رقمه|رقمي|ايميل|ايميله|بريد|واتساب|كلمني|اتصل|اتصلي|ساكن|ساكنه|يسكن|يعمل"
+    r"|بتشتغل|بيشتغل|شغال|اسمه|اسمها)|في|من|على|عن)$"
+    r"|^(?:phone|mobile|tel|telephone|call|email|e-mail|contact|whatsapp|name|and|of|the"
+    r"|in|on|at|to|for|from|with|by)$",
+    re.IGNORECASE)
+# رقم طويل / ايميل / تاريخ / ساعة: مش جزء من العنوان
+_ADDR_BREAK = re.compile(r"@|[:/\\]")
+_SEG = re.compile(r"[^\n\r,،;؛.!?؟]+")
+
+
+def _addr_break(word):
+    return bool(_ADDR_BREAK.search(word)) or sum(c.isdigit() for c in word) >= 7
+
+
+def _consume(text, pos, seg_end, cap):
+    """يكمّل جوه المقطع كلمة كلمة (بحد أقصى cap) ويقف عند كلمة قافلة."""
+    base, n = pos, 0
+    for m in re.finditer(r"\S+", text[base:seg_end]):
+        word = m.group()
+        if n >= cap or _addr_break(word):
+            break
+        if n >= 1 and _ADDR_STOP.match(word):
+            break
+        pos = base + m.end()
+        n += 1
+    while pos > 0 and text[pos - 1].isspace():
+        pos -= 1
+    return pos
+
+
+def _extend_chain(text, end, segs, j):
+    """يمد العنوان على المقاطع اللي بعده: "، الدقي، الجيزة" / "، 3rd floor، 7 Nile Corniche"."""
+    while j < len(segs):
+        s, e = segs[j]
+        gap = text[end:s]
+        if "\n" in gap or gap.strip(" \t,،\u060c;؛") != "":
+            break
+        seg = text[s:e]
+        m = _ADDR_PLACES.match(seg)
+        if m:
+            end, j = s + m.end(), j + 1
+            continue
+        for rx in (_ADDR_ORD_FLOOR, _ADDR_NUM_AR, _ADDR_NUM_EN, _ADDR_CONT):
+            m = rx.match(seg)
+            if m:
+                break
+        if m:
+            end, j = _consume(text, s + m.end(), e, 2), j + 1
+            continue
+        break
+    return end, j
+
+
+def find_address_spans(text):
+    """(start, end) لكل عنوان في النص، من غير تداخل."""
+    segs = []
+    for m in _SEG.finditer(text):
+        s, e = m.span()
+        while s < e and text[s].isspace():
+            s += 1
+        while e > s and text[e - 1].isspace():
+            e -= 1
+        if e > s:
+            segs.append((s, e))
+
+    spans, i = [], 0
+    while i < len(segs):
+        s, e = segs[i]
+        seg = text[s:e]
+        best = None
+        for rx in (_ADDR_NUM_AR, _ADDR_NUM_EN, _ADDR_ANCHOR_NUM, _ADDR_ANCHOR_PLACE):
+            m = rx.search(seg)
+            if m and (best is None or m.start() < best.start()):
+                best = m
+        i += 1
+        if best is None:
+            continue
+        end = _consume(text, s + best.end(), e, 5)
+        end, i = _extend_chain(text, end, segs, i)
+        if end > s + best.start():
+            spans.append((s + best.start(), end))
+    return spans
+
+
+class AddressRecognizer(Recognizer):
+    """العنوان كله بيتغطى (المبنى والشارع والحي)، مش الرقم لوحده."""
+    entity = "ADDRESS"
+    pack = "core"
+
+    def __init__(self, confidence=0.8):
+        self.confidence = confidence
+
+    def find(self, text, norm):
+        return [Detection("ADDRESS", s, e, text[s:e], self.confidence, "context")
+                for s, e in find_address_spans(text)]
+
+
 EGYPT_RECOGNIZERS = [NID, LANDLINE, CAR_PLATE, TAX_ID, COMMERCIAL_REG,
-                     PASSPORT_CTX, PASSPORT_SHAPE]
+                     PASSPORT_CTX, PASSPORT_SHAPE, AddressRecognizer()]
