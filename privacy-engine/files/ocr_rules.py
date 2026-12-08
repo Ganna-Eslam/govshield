@@ -26,11 +26,12 @@ if _det not in sys.path:
     sys.path.insert(0, _det)
 
 from base import Detection, egypt_nid_ok, luhn_ok, iban_ok
+from egypt_detectors import landline_ok
 
 MIN_DIGITS = int(os.environ.get("GOVSHIELD_OCR_MIN_DIGITS", "9"))   # 0 turns R2 off
 MIN_DISTINCT_DIGITS = 3
 
-TOKENIZABLE = {"PERSON", "NID", "PHONE", "EMAIL", "CARD", "IBAN", "ADDRESS"}
+TOKENIZABLE = {"PERSON", "NID", "PHONE", "LANDLINE", "EMAIL", "CARD", "IBAN", "ADDRESS"}
 NEVER_TOKEN = {"SECRET", "PASSWORD"}   # never reversible
 
 _AR_DIGITS = str.maketrans("٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹", "01234567890123456789")
@@ -55,12 +56,16 @@ def valid_phone(v):
     return re.fullmatch(r"01[0125]\d{8}", d) is not None
 
 
+def valid_landline(v):
+    return landline_ok(digits(v))          # same area-code + length check as the text engine
+
+
 def valid_email(v):
     return re.fullmatch(r"[\w.+-]+@[\w-]+(\.[\w-]+)*\.[A-Za-z]{2,}", v.strip()) is not None
 
 
-_VALIDATORS = {"NID": valid_nid, "PHONE": valid_phone, "CARD": luhn_ok,
-               "IBAN": iban_ok, "EMAIL": valid_email}
+_VALIDATORS = {"NID": valid_nid, "PHONE": valid_phone, "LANDLINE": valid_landline,
+               "CARD": luhn_ok, "IBAN": iban_ok, "EMAIL": valid_email}
 
 
 def value_ok(ent):

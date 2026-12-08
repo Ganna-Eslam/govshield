@@ -312,6 +312,36 @@ def test_token_session(tmp):
     print("  session vault: numbering continues, repeated value keeps its token, blocked file changes nothing")
 
 
+def test_landline_token_round_trip(tmp):
+    """A landline that passes its check is reversible like a mobile: the token restores the
+    exact digits, both the 0-prefixed local form and the +20 form."""
+    lines = [("Office 0233456789", [], []), ("Branch +20 2 2345 6789", [], [])]
+    src = os.path.join(tmp, "ll.png")
+    dst = os.path.join(tmp, "ll.masked.png")
+    draw_doc(lines, False).save(src)
+    r = mask_file(src, dst, image_mode="token")
+    m = r["mapping"]
+    def digits(v):
+        return "".join(c for c in v if c.isdigit())
+    assert r["fallbacks"] == 0, f"a valid landline must get a token, not a black box: {m}"
+    assert set(m) == {"[[LANDLINE_1]]", "[[LANDLINE_2]]"}, m
+    got = sorted(digits(v) for v in m.values())
+    assert got == ["0233456789", "20223456789"], f"tokens must hold the digits that were read: {m}"
+    flat = _flat(dst)
+    assert not any(d in flat for d in got), "a tokenised landline must not stay readable"
+
+    reply = os.path.join(tmp, "ll.reply.txt")
+    with open(reply, "w", encoding="utf-8") as fh:
+        fh.write("Call " + " or ".join(m) + " tomorrow.")
+    out = os.path.join(tmp, "ll.reply.restored.txt")
+    rr = restore_text_file(reply, out, r["map_file"], r["key_file"])
+    with open(out, encoding="utf-8") as fh:
+        text = fh.read()
+    assert all(v in text for v in m.values()), f"restore must give back the exact digits: {text}"
+    assert rr["stats"][("restored",)] == len(m)
+    print(f"  landline tokens: {len(m)} reversible, local and +20 forms restore exactly")
+
+
 def test_token_fallback(tmp):
     """Low confidence / unusable font -> black box and NO mapping entry."""
     src = os.path.join(tmp, "fb.png")
@@ -396,8 +426,10 @@ def test_ocr_rules(tmp):
     assert R.ocr_fix("Call 0501234567") == "Call 0501234567", "letters inside words must not change"
     assert len(R.ocr_fix("Phone O1O 1234 5678")) == len("Phone O1O 1234 5678")
 
+    # 051 is not a landline area code, so this number fails every structure check: it must be
+    # covered (the rule is about being caught) and must never get a token.
     lines = [("Report review", [], ["Report"]), ("Card 4111 1111 1111 1112", ["4111111111111112"], []),
-             ("Call 0501234567", ["0501234567"], []), ("Phone: 91912345678", ["91912345678"], []),
+             ("Call 0511234567", ["0511234567"], []), ("Phone: 91912345678", ["91912345678"], []),
              ("Page 12 of 340", [], ["Page"])]
     for mode in ("redact", "token"):
         res = check(lines, False, tmp, "rl" + mode[:2], mode)
@@ -545,6 +577,7 @@ if __name__ == "__main__":
         test_pdf(tmp)
         test_token_mode(tmp)
         test_token_session(tmp)
+        test_landline_token_round_trip(tmp)
         test_token_fallback(tmp)
         test_trust_rules(tmp)
         test_review(tmp)
