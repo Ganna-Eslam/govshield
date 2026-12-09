@@ -6,16 +6,28 @@
 // available, so it just carries the messages one hop: page -> background.js, and
 // the answer back.
 //
-// Two operations travel over it:
+// Operations that travel over it:
 //   mask  the text parts of a send -> masked texts plus the token map
 //   map   the tokens known for a conversation -> used to rewrite the stored
 //         conversation the page renders from after the stream
+//   file  the raw bytes of an upload -> masked bytes plus the tokens they carry
 //
 // It carries data only. The service address and the token live in background.js,
 // so nothing in the page can read them.
+//
+// Bytes travel as base64: extension messaging serialises to JSON, so an
+// ArrayBuffer would not survive the hop to the service worker.
 (() => {
   const MARK = 1; // same marker probe-main.js uses
   const MAX_TEXTS = 64;
+  const MAX_FILE_B64 = 7 * 1024 * 1024; // 5 MB of file, base64 encoded
+
+  function fromB64(b64) {
+    const bin = atob(b64);
+    const out = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+    return out.buffer;
+  }
 
   window.addEventListener("message", (event) => {
     if (event.source !== window) return; // only this window, not an iframe
@@ -31,6 +43,15 @@
       msg = { type: "govshield.map", conversationId };
     } else if (d.op === "stats") {
       msg = { type: "govshield.stats" };
+    } else if (d.op === "file") {
+      if (typeof d.bytes !== "string" || !d.bytes || d.bytes.length > MAX_FILE_B64) return;
+      msg = {
+        type: "govshield.maskFile",
+        name: typeof d.name === "string" ? d.name.slice(0, 120) : "",
+        mime: typeof d.mime === "string" ? d.mime.slice(0, 120) : "",
+        b64: d.bytes,
+        conversationId
+      };
     } else {
       return;
     }
@@ -38,11 +59,21 @@
     try {
       chrome.runtime.sendMessage(msg, (reply) => {
         const err = chrome.runtime.lastError;
+        let result = reply && reply.result;
+        // Hand the page real bytes, not a base64 string it would have to decode.
+        if (result && typeof result.b64 === "string") {
+          try {
+            result.bytes = fromB64(result.b64);
+          } catch (e) {
+            result = null;
+          }
+          if (result) delete result.b64;
+        }
         window.postMessage({
           __govshield: MARK,
           dir: "reply",
           id: d.id,
-          result: reply && reply.result,
+          result,
           error: err ? err.message : (reply && reply.error)
         }, "*");
       });

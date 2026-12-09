@@ -1,14 +1,21 @@
+import base64
 import os
 import secrets
 import sys
 
-from fastapi import FastAPI, Header, HTTPException
+from fastapi import FastAPI, File, Form, Header, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
 BASE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-sys.path.insert(0, os.path.join(BASE, "privacy-engine"))
+HERE = os.path.dirname(os.path.abspath(__file__))
+for _p in (HERE, os.path.join(BASE, "privacy-engine")):
+    if _p not in sys.path:
+        sys.path.insert(0, _p)
 from pipeline import protect, restore  # noqa: E402
+
+# ملفات مرفوعة: نفس المحرك، ومفاتيح التوجيه في file_protect.py
+from file_protect import Blocked, protect_file_bytes  # noqa: E402
 
 # Token للتحقق بين الـExtension والـService
 TOKEN = os.environ.get("GOVSHIELD_TOKEN") or secrets.token_urlsafe(24)
@@ -51,7 +58,7 @@ class RestoreRequest(BaseModel):
     text: str = Field(max_length=50000)
 
 
-class Blocked(Exception):
+class BlockedText(Exception):
     def __init__(self, reason: str):
         self.reason = reason
 
@@ -62,7 +69,7 @@ def check_token(token: str | None):
 
 
 def _protect_all(texts: list[str]) -> tuple[list[str], dict[str, str], int]:
-    """Mask every text with one shared mapping, or raise Blocked (fail-closed)."""
+    """Mask every text with one shared mapping, or raise BlockedText (fail-closed)."""
     for _ in range(4):
         safe_texts: list[str] = []
         mapping: dict[str, str] = {}
@@ -71,7 +78,7 @@ def _protect_all(texts: list[str]) -> tuple[list[str], dict[str, str], int]:
         for t in texts:
             result = protect(t)
             if result["status"] != "protected":
-                raise Blocked(result["reason"])
+                raise BlockedText(result["reason"])
             safe_texts.append(result["safe_text"])
             mapping.update(result["mapping"])
             issued += len(result["mapping"])
@@ -96,7 +103,7 @@ def protect_text(req: ProtectRequest, x_govshield_token: str | None = Header(def
         raise HTTPException(status_code=400, detail="text or texts is required")
     try:
         safe_texts, mapping, count = _protect_all(texts)
-    except Blocked as exc:
+    except BlockedText as exc:
         return {"status": "blocked", "outbound_allowed": False, "reason": exc.reason}
 
     SESSIONS.setdefault(req.session_id, {}).update(mapping)
@@ -111,6 +118,42 @@ def protect_text(req: ProtectRequest, x_govshield_token: str | None = Header(def
     if req.include_mapping:
         payload["mapping"] = mapping
     return payload
+
+
+@app.post("/api/v1/protect/file")
+async def protect_file(
+    file: UploadFile = File(...),
+    session_id: str = Form(..., min_length=1, max_length=64),
+    mode: str = Form("token"),
+    x_govshield_token: str | None = Header(default=None),
+):
+    """Mask the bytes of one uploaded file.
+
+    The extension calls this before it lets the upload leave the browser. The
+    answer carries the masked bytes (base64), the token map, and the mime type
+    to send them as, or a refusal the caller must honour: on "blocked" nothing
+    may be sent.
+    """
+    check_token(x_govshield_token)
+    raw = await file.read()
+    try:
+        result = protect_file_bytes(raw, file.content_type or "", mode, file.filename or "")
+    except Blocked as exc:
+        return {"status": "blocked", "outbound_allowed": False, "reason": exc.reason}
+
+    SESSIONS.setdefault(session_id, {}).update(result["mapping"])
+    return {
+        "status": "protected",
+        "outbound_allowed": True,
+        "kind": result["kind"],
+        "mime_type": result["mime_type"],
+        "size_in": len(raw),
+        "size_out": len(result["bytes"]),
+        "detections_count": result["count"],
+        "bytes_b64": base64.b64encode(result["bytes"]).decode("ascii"),
+        "mapping": result["mapping"],
+        "notes": result["notes"],
+    }
 
 
 @app.post("/api/v1/restore/response")

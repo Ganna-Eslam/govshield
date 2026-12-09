@@ -6,20 +6,34 @@
 // host permission in the manifest Chrome's Local Network Access check does not
 // gate it either. The endpoint and the token never reach the page.
 //
-// The service masks every text part of one chat request in a single call and
-// returns one token map. That map is remembered here, per conversation, in
-// chrome.storage.session: the worker is killed when idle and the page reloads,
-// but the stored conversation the page re-renders from holds tokens from earlier
-// requests, so the map has to outlive both. It is dropped when the browser closes.
+// Two things are masked here:
+//   text  every text part of one chat request, in a single call
+//   file  the raw bytes of an upload, before the browser sends them anywhere
+//
+// The token map is remembered per conversation, in chrome.storage.session: the
+// worker is killed when idle and the page reloads, but the stored conversation the
+// page re-renders from holds tokens from earlier requests, so the map has to
+// outlive both. It is dropped when the browser closes.
+//
+// An upload usually happens before the conversation exists, so its tokens land in
+// the __unassigned bucket, which every conversation map inherits.
 
 const SERVICE_URL = "http://127.0.0.1:8000/api/v1/protect/text";
+const FILE_URL = "http://127.0.0.1:8000/api/v1/protect/file";
 const SERVICE_TOKEN = "dev-local-token"; // must match GOVSHIELD_TOKEN when the service starts
-const TIMEOUT_MS = 5000;
+// Every limit here is a stop for a service that has stopped answering, not a
+// budget for the work. Masking runs the NER models on the local machine, and a
+// single picture runs Tesseract four times, so a slow machine needs room: a card
+// measured 4.7 s here and can be several times that on an old laptop.
+const TIMEOUT_MS = 20000;          // one typed message
+const FILE_TIMEOUT_MS = 90000;     // a text or spreadsheet file
+const FILE_TIMEOUT_SLOW_MS = 140000; // a picture or a PDF, i.e. OCR
 
 const MAP_KEY = "gs.maps";
 const UNASSIGNED = "__unassigned"; // masks made before the conversation id is known
 const MAX_TOKENS = 4000;           // across all conversations in the session
 const MAX_CONVERSATIONS = 40;
+const MAX_FILE_B64 = 7 * 1024 * 1024; // 5 MB of file, base64 encoded
 
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   if (!msg) return;
@@ -29,6 +43,13 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       (err) => sendResponse({ error: String((err && err.message) || err) })
     );
     return true; // keep the channel open for the async reply
+  }
+  if (msg.type === "govshield.maskFile" && typeof msg.b64 === "string") {
+    maskFile(msg).then(
+      (result) => sendResponse({ result }),
+      (err) => sendResponse({ error: String((err && err.message) || err) })
+    );
+    return true;
   }
   if (msg.type === "govshield.stats") {
     stats().then(
@@ -46,6 +67,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   }
 });
 
+// ------------------------------------------------------------------ text
 async function maskTexts(texts, conversationId) {
   const clean = texts.map((t) => (typeof t === "string" ? t : String(t)));
   const body = {
@@ -65,7 +87,10 @@ async function maskTexts(texts, conversationId) {
       signal: ctrl.signal
     });
   } catch (e) {
-    const why = e && e.name === "AbortError" ? "timed out after " + TIMEOUT_MS + " ms" : "is not reachable";
+    const why = e && e.name === "AbortError"
+      ? "did not answer within " + Math.round(TIMEOUT_MS / 1000) + " s, so this message was not sent. "
+        + "Check that the service window is still running, then try again."
+      : "is not reachable";
     throw new Error("the local GovShield service at " + SERVICE_URL + " " + why);
   } finally {
     clearTimeout(timer);
@@ -104,6 +129,100 @@ async function maskTexts(texts, conversationId) {
   };
 }
 
+// ------------------------------------------------------------------ files
+function b64ToBytes(b64) {
+  const bin = atob(b64);
+  const out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  return out;
+}
+
+// One session id per conversation, so the service can keep numbering OCR tokens
+// ([[PERSON_1]], [[PERSON_2]]) instead of restarting at 1 for every upload.
+function sessionFor(conversationId) {
+  return ("ext-" + (conversationId || "new")).slice(0, 64);
+}
+
+function timeoutForMime(mime) {
+  const m = String(mime || "").toLowerCase();
+  if (m.indexOf("image/") === 0 || m === "application/pdf") return FILE_TIMEOUT_SLOW_MS;
+  return FILE_TIMEOUT_MS;
+}
+
+async function maskFile(msg) {
+  const b64 = String(msg.b64 || "");
+  if (!b64) throw new Error("there are no file bytes to mask");
+  if (b64.length > MAX_FILE_B64) {
+    throw new Error("the file is too large for the upload path; mask it in the app and upload the masked copy");
+  }
+  const bytes = b64ToBytes(b64);
+  const conversationId = typeof msg.conversationId === "string" ? msg.conversationId : "";
+  const mime = msg.mime || "application/octet-stream";
+  const limit = timeoutForMime(mime);
+
+  const form = new FormData();
+  form.append("session_id", sessionFor(conversationId));
+  form.append("mode", "token");
+  form.append("file", new Blob([bytes], { type: mime }), msg.name || "upload");
+
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), limit);
+  let res;
+  try {
+    res = await fetch(FILE_URL, {
+      method: "POST",
+      headers: { "x-govshield-token": SERVICE_TOKEN },
+      body: form,
+      signal: ctrl.signal
+    });
+  } catch (e) {
+    const why = e && e.name === "AbortError"
+      ? "did not answer within " + Math.round(limit / 1000) + " s, so the file was not uploaded and "
+        + "nothing left the browser. Check that the service window is still running, then try again."
+      : "is not reachable";
+    throw new Error("the local GovShield service at " + FILE_URL + " " + why);
+  } finally {
+    clearTimeout(timer);
+  }
+
+  if (res.status === 401) throw new Error("the local GovShield service rejected the token (check GOVSHIELD_TOKEN and SERVICE_TOKEN)");
+  if (!res.ok) throw new Error("the local GovShield service answered HTTP " + res.status);
+
+  let data;
+  try {
+    data = await res.json();
+  } catch (e) {
+    throw new Error("the local GovShield service returned a body that is not JSON");
+  }
+  if (!data || data.status !== "protected" || data.outbound_allowed === false) {
+    throw new Error("the local GovShield service refused the file: "
+      + ((data && data.reason) || (data && data.status) || "unknown reason"));
+  }
+  if (typeof data.bytes_b64 !== "string" || !data.bytes_b64) {
+    throw new Error("the local GovShield service returned no masked file");
+  }
+
+  const conflict = await rememberChecked(conversationId, data.mapping || {});
+  if (conflict) {
+    throw new Error("two different values would share the token " + conflict
+      + ", so the upload was stopped");
+  }
+  const known = await mapFor(conversationId);
+
+  return {
+    status: "protected",
+    b64: data.bytes_b64,
+    mapping: known,
+    kind: data.kind || "",
+    mime_type: data.mime_type || mime,
+    size_in: data.size_in || bytes.length,
+    size_out: data.size_out || 0,
+    detections_count: data.detections_count || 0,
+    notes: data.notes || []
+  };
+}
+
+// ------------------------------------------------------------------ storage
 async function readMaps() {
   try {
     const got = await chrome.storage.session.get(MAP_KEY);
@@ -128,6 +247,29 @@ async function remember(conversationId, mapping) {
     // Storage is a convenience; the per-request map is still returned below.
   }
   return Object.assign({}, (maps[UNASSIGNED] || {}).tokens, bucket.tokens);
+}
+
+// Same as remember, but refuses a token that already means a different value:
+// a restore that puts the wrong name back is worse than a stopped upload.
+async function rememberChecked(conversationId, mapping) {
+  const key = conversationId || UNASSIGNED;
+  const maps = await readMaps();
+  const bucket = maps[key] && maps[key].tokens ? maps[key] : { tokens: {}, ts: 0 };
+  const unassigned = (maps[UNASSIGNED] || {}).tokens || {};
+  for (const token of Object.keys(mapping)) {
+    const had = bucket.tokens[token] !== undefined ? bucket.tokens[token] : unassigned[token];
+    if (had !== undefined && had !== mapping[token]) return token;
+  }
+  Object.assign(bucket.tokens, mapping);
+  bucket.ts = Date.now();
+  maps[key] = bucket;
+  prune(maps);
+  try {
+    await chrome.storage.session.set({ [MAP_KEY]: maps });
+  } catch (e) {
+    // as above
+  }
+  return null;
 }
 
 function prune(maps) {

@@ -1,0 +1,971 @@
+"""Mask the bytes of an uploaded file with the engines that already exist.
+
+Routing table (one place to change when a new kind lands):
+
+    text, markdown, csv, tsv, json, log   -> detect() + mask(), the engine typed
+                                             chat text uses, one token per value
+    xlsx (OOXML)                          -> file_masker (TokenVault), in memory
+    pdf with a text layer                 -> per-page text, tokens, rebuilt PDF
+    scanned / hybrid pdf                  -> ocr_engine, token mode
+    png, jpeg, bmp, tiff                  -> ocr_engine, token mode
+
+Blocked only when the kind is genuinely unsupported or unknown: an archive, an
+old or password-protected Excel file, a format the OCR engine cannot read, or
+bytes that match nothing here. The refusal says which.
+
+Tokens are minted by mask.py (text) and by the two vaults (files, OCR), so the
+shape stays exactly what the rest of the project uses: [[PHONE_A1B2]] from text
+and XLSX, [[PERSON_1]] from OCR.
+
+Only privacy-engine modules are imported here. processors/ (Omnia's engine) has
+a module called `pipeline` at the repo root that clashes with
+privacy-engine/pipeline.py, and the local service already imports the latter, so
+the text decoding and the PDF rebuild below are self-contained on purpose.
+"""
+import hashlib
+import hmac
+import html
+import io
+import os
+import re
+import sys
+import tempfile
+import zipfile
+from collections import Counter
+
+BASE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+for _p in (os.path.join(BASE, "privacy-engine"),
+           os.path.join(BASE, "privacy-engine", "detection"),
+           os.path.join(BASE, "privacy-engine", "masking"),
+           os.path.join(BASE, "privacy-engine", "validation"),
+           os.path.join(BASE, "privacy-engine", "files"),
+           BASE):
+    if _p not in sys.path:
+        sys.path.insert(0, _p)
+
+from detect import detect, normalize           # noqa: E402
+from mask import mask                          # noqa: E402
+
+# --- limits ----------------------------------------------------------------
+# Total size accepted by the endpoint. Everything travels base64 inside one JSON
+# answer, so this stays modest.
+MAX_FILE_BYTES = 5 * 1024 * 1024
+# Text files are slower per byte: detect() runs the NER models on 400-character
+# windows. Raise this after measuring on the machine that runs the service.
+MAX_TEXT_BYTES = 100 * 1024
+# Scanned PDFs cost one OCR pass per page, and a browser upload cannot wait for
+# thirty of them. Mask bigger documents in the app and upload the masked copy.
+OCR_PAGE_CAP = 5
+MAX_PDF_PAGES = 50
+# A picture inside a text-layer PDF is masked with the same engine as a picture
+# uploaded on its own. These keep that near-free for a document that only carries
+# a logo: a picture too small to hold a readable value is never opened, and a
+# picture the OCR reads nothing in is left byte-identical.
+# Measured on a rendered ID stamp: the text is still read at 110x39 (4290 px), and
+# below that nothing legible survives, so anything smaller is a rule, an icon or a
+# bullet and is never opened.
+MIN_IMAGE_PIXELS = 4096         # 64x64
+MIN_IMAGE_SIDE = 32
+MAX_IMAGE_PIXELS = 40_000_000   # the OCR engine's own ceiling
+MAX_IMAGES_OCR = 20             # per upload, after de-duplicating by xref
+
+# Split documents on line boundaries so a recognizer that needs context
+# ("رقم الملف الطبي: 12345") still sees it in one chunk.
+CHUNK_CHARS = 3000
+MIN_SWEEP_LEN = 4
+# How many times the masked text is re-read before the result is accepted.
+# One pass is the normal case; the rest is headroom for a value that only
+# becomes visible after its neighbour has been replaced.
+MAX_SEAL_PASSES = 4
+
+KIND_TEXT = "text"
+KIND_XLSX = "xlsx"
+KIND_PDF_TEXT = "pdf_text"
+KIND_PDF_OCR = "pdf_ocr"
+KIND_IMAGE = "image"
+
+_TEXT_MIMES = ("application/json", "application/xml", "application/x-yaml", "application/csv")
+
+# One vault for the life of the process: the OCR engine numbers tokens per type
+# ([[PERSON_1]], [[PERSON_2]]), and a fresh vault per upload would hand out
+# [[PERSON_1]] twice with two different values.
+_IMAGE_VAULT = None
+
+
+class Blocked(Exception):
+    """The file must not leave the browser. `reason` is shown to the user."""
+
+    def __init__(self, reason: str):
+        super().__init__(reason)
+        self.reason = reason
+
+
+# ---------------------------------------------------------------- routing
+def kind_of(mime: str, raw: bytes) -> str:
+    """What this file is, from the bytes first and the mime type second."""
+    m = (mime or "").lower().split(";")[0].strip()
+    head = raw[:1024]
+
+    if head.startswith(b"%PDF-"):
+        return KIND_PDF_TEXT            # decided for real once the pages are read
+    if head.startswith((b"PK\x03\x04", b"PK\x05\x06")):
+        return KIND_XLSX if _looks_like_xlsx(raw) else "archive"
+    if head.startswith(b"\xd0\xcf\x11\xe0"):
+        return "ole2"                   # old .xls, or an encrypted .xlsx
+    if head.startswith((b"\x89PNG\r\n\x1a\n", b"\xff\xd8\xff", b"II*\x00", b"MM\x00*", b"BM")):
+        return KIND_IMAGE
+    if _is_webp(head):
+        return KIND_IMAGE               # ChatGPT sends every picture as WebP
+    if head.startswith((b"GIF87a", b"GIF89a", b"RIFF")):
+        return "image:" + (m or "unsupported image")
+    if b"\x00" in raw[:8192]:
+        return "binary"
+    if m.startswith("text/") or m in _TEXT_MIMES:
+        return KIND_TEXT
+    if m in ("", "application/octet-stream", "binary/octet-stream", "application/unknown"):
+        # Browsers and curl often send no useful type. The bytes decide.
+        return KIND_TEXT if _looks_like_text(raw) else "binary"
+    return "other:" + m
+
+
+def _looks_like_text(raw: bytes) -> bool:
+    sample = raw[:8192]
+    if not sample:
+        return True
+    try:
+        sample.decode("utf-8")
+    except UnicodeDecodeError:
+        try:
+            sample.decode("cp1256")
+        except UnicodeDecodeError:
+            return False
+    printable = sum(1 for b in sample if 32 <= b < 127 or b >= 160 or b in (9, 10, 13))
+    return (printable / len(sample)) >= 0.95
+
+
+def _looks_like_xlsx(raw: bytes) -> bool:
+    try:
+        with zipfile.ZipFile(io.BytesIO(raw)) as zf:
+            names = set(zf.namelist())
+        return "[Content_Types].xml" in names and any(n.startswith("xl/") for n in names)
+    except Exception:
+        return False
+
+
+_IMAGE_FORMATS = {"PNG": ".png", "JPEG": ".jpg", "BMP": ".bmp", "TIFF": ".tif",
+                  "WEBP": ".webp"}
+_EXT_MIMES = {".png": "image/png", ".jpg": "image/jpeg", ".tif": "image/tiff",
+              ".bmp": "image/bmp", ".webp": "image/webp"}
+
+
+def _is_webp(raw: bytes) -> bool:
+    return raw[:4] == b"RIFF" and raw[8:12] == b"WEBP"
+
+
+def _image_format(raw: bytes) -> str:
+    """The picture format as Pillow reads it from the bytes, or "" when it cannot."""
+    import io as _io
+
+    from PIL import Image
+
+    try:
+        with Image.open(_io.BytesIO(raw)) as im:
+            return (im.format or "").upper()
+    except Exception:
+        return ""
+
+
+def _image_ext(mime: str) -> str:
+    """The extension to save an image under, so the output keeps its format."""
+    m = (mime or "").lower()
+    if "webp" in m:
+        return ".webp"
+    if "jpeg" in m or "jpg" in m:
+        return ".jpg"
+    if "tiff" in m or "tif" in m:
+        return ".tif"
+    if "bmp" in m:
+        return ".bmp"
+    return ".png"
+
+
+# ---------------------------------------------------------------- text
+def _plausible_text(text: str, encoding: str) -> bool:
+    if not text:
+        return True
+    printable = sum(1 for ch in text if ch.isprintable() or ch in ("\r", "\n", "\t"))
+    if (printable / len(text)) < 0.98:
+        return False
+    if encoding == "windows-1256":
+        non_ascii = [ch for ch in text if ord(ch) > 127]
+        if non_ascii:
+            arabic = sum(1 for ch in non_ascii
+                         if ("\u0600" <= ch <= "\u06FF") or ch in ("،", "؛", "؟", "«", "»", "ـ"))
+            if (arabic / len(non_ascii)) < 0.60:
+                return False
+    return True
+
+
+def _decode_text(raw: bytes):
+    """UTF-8, UTF-8 with BOM, or Windows-1256. Same policy as the app's TXT tab."""
+    if raw.startswith(b"\xef\xbb\xbf"):
+        try:
+            text = raw.decode("utf-8-sig")
+            if _plausible_text(text, "utf-8-sig"):
+                return text, "UTF-8-BOM"
+        except UnicodeDecodeError:
+            raise Blocked("the file says it is UTF-8 but is not, so it was not sent")
+    if raw.startswith((b"\xff\xfe", b"\xfe\xff", b"\xff\xfe\x00\x00", b"\x00\x00\xfe\xff")):
+        raise Blocked("this file is UTF-16 or UTF-32; save it as UTF-8 and upload it again")
+    try:
+        text = raw.decode("utf-8")
+        if _plausible_text(text, "utf-8"):
+            return text, "UTF-8"
+    except UnicodeDecodeError:
+        pass
+    try:
+        text = raw.decode("cp1256")
+        if _plausible_text(text, "windows-1256"):
+            return text, "Windows-1256"
+    except UnicodeDecodeError:
+        pass
+    raise Blocked("the file encoding is not one GovShield reads (UTF-8 or Windows-1256)")
+
+
+def _chunks(text: str):
+    start, n = 0, len(text)
+    while start < n:
+        end = min(start + CHUNK_CHARS, n)
+        if end < n:
+            cut = text.rfind("\n", start, end)
+            if cut > start:
+                end = cut + 1
+        yield text[start:end]
+        start = end
+
+
+def _sweep(text: str, by_value: dict) -> str:
+    """Replace a value that was already masked earlier in the same document.
+
+    detect() can miss an occurrence that an earlier chunk had enough context to
+    find. Replacing it here keeps the document usable instead of blocking it on
+    the re-read below. The word-boundary form keeps the text readable; the plain
+    replace after it catches an occurrence the boundary missed (a value that
+    starts or ends with punctuation, or one glued to a neighbouring word).
+    """
+    if not by_value:
+        return text
+    for value, token in sorted(by_value.items(), key=lambda kv: -len(kv[0])):
+        if len(value) < MIN_SWEEP_LEN:
+            continue
+        text = re.sub(r"(?<!\w)" + re.escape(value) + r"(?!\w)", token, text)
+        if value in text:
+            text = text.replace(value, token)
+    return text
+
+
+# ---------------------------------------------------------------- tokens
+# A token has to come out the same for the same value every time a document is
+# masked. The leak check below re-reads the masked text with the NER models, and
+# a token whose random suffix changes between two runs changes what those models
+# see next to it: a borderline name can come back as a person on one pass and not
+# on the next, so the same file was refused once and accepted on the retry. A
+# keyed digest of the value keeps the shape ([[PHONE_A1B2]]) and the length, and
+# gives the same token for the same value for the life of the process. The key is
+# random per process, so tokens from two runs cannot be linked to each other.
+_TOKEN_KEY = os.urandom(16)
+_TOKEN_RE = re.compile(r"\[\[([A-Z_]+)_([0-9A-F]{4,8})\]\]")
+_BLOCK = "\u2588"
+
+
+def _token_kind(token: str) -> str:
+    m = _TOKEN_RE.fullmatch(token or "")
+    return m.group(1) if m else "VALUE"
+
+
+def _canonical_token(kind: str, value: str, taken: dict) -> str:
+    """The stable token for this value, in the shape the rest of the project uses."""
+    digest = hmac.new(_TOKEN_KEY, value.encode("utf-8"), hashlib.sha256).hexdigest().upper()
+    token = ""
+    for size in (4, 6, 8):              # four hex characters, then longer on a clash
+        token = "[[%s_%s]]" % (kind, digest[:size])
+        if token not in taken or taken[token] == value:
+            break
+    return token
+
+
+def _neutralize(safe: str, mapping: dict) -> str:
+    """The masked text with the tokens this operation minted replaced by blocks.
+
+    Only the exact tokens in this operation's map are blanked, and only where they
+    sit: a string that merely looks like a token and came inside the file is left
+    alone, so the detectors still read it and a crafted file cannot hide a value
+    behind that shape. The blocks are the same length as the token, so every
+    offset a detector reports still points at the same character.
+    """
+    out = safe
+    for s, e in reversed(_token_spans(safe, mapping)):
+        out = out[:s] + _BLOCK * (e - s) + out[e:]
+    return out
+
+
+def _token_spans(safe: str, mapping: dict):
+    return [m.span() for m in _TOKEN_RE.finditer(safe) if m.group(0) in mapping]
+
+
+def _free_segments(a: int, b: int, spans):
+    """The parts of [a, b) that are not inside a token."""
+    segs = [(a, b)]
+    for s, e in spans:
+        nxt = []
+        for cs, ce in segs:
+            if e <= cs or s >= ce:
+                nxt.append((cs, ce))
+                continue
+            if cs < s:
+                nxt.append((cs, s))
+            if e < ce:
+                nxt.append((e, ce))
+        segs = nxt
+    return segs
+
+
+def _seal(safe: str, mapping: dict, by_value: dict) -> str:
+    """Mask whatever a detector still finds in the masked text.
+
+    This is the leak check. A value the engine knows but could not place (a name
+    the models tag only once its neighbour is gone, a number the boundary regex
+    skipped) is masked here instead of being a reason to refuse the upload, so
+    the same file always ends up masked instead of sometimes refused.
+    """
+    for _ in range(MAX_SEAL_PASSES):
+        residual = [d for d in detect(_neutralize(safe, mapping)) if d.end > d.start]
+        secrets_found = sum(1 for d in residual if d.type == "SECRET")
+        if secrets_found:
+            raise Blocked("the file contains a password or a key (%d match(es)), so it was "
+                          "stopped" % secrets_found)
+        if not residual:
+            return safe
+        spans = _token_spans(safe, mapping)
+        for det in sorted(residual, key=lambda d: (-d.start, -d.end)):
+            for s, e in _free_segments(det.start, det.end, spans):
+                while s < e and safe[s].isspace():
+                    s += 1
+                while e > s and safe[e - 1].isspace():
+                    e -= 1
+                if e - s < 3 or not any(ch.isalnum() for ch in safe[s:e]):
+                    continue
+                value = safe[s:e]
+                token = by_value.get(value) or _canonical_token(det.type, value, mapping)
+                by_value.setdefault(value, token)
+                mapping.setdefault(token, value)
+                safe = safe[:s] + token + safe[e:]
+                spans = _token_spans(safe, mapping)
+    return safe
+
+
+def _check_integrity(safe: str, mapping: dict):
+    """Refuse the upload if a value the file contained survived into the masked text.
+
+    The refusal says how many survived and out of how many values were masked. It
+    never says which: a refusal is written to a log and shown to the user, and the
+    value itself must not travel there.
+    """
+    norm_safe = normalize(safe)
+    survivors = 0
+    for original in mapping.values():
+        if len(original) < MIN_SWEEP_LEN:
+            continue
+        if normalize(original) in norm_safe:
+            survivors += 1
+    if survivors:
+        raise Blocked("a value from the file is still in the masked text (%d of %d values), "
+                      "so it was not sent" % (survivors, len(mapping)))
+
+
+def _mask_piece(text: str, mapping: dict, by_value: dict):
+    """Mask one piece of text (a chunk or a page) into an existing document map.
+
+    Returns (safe, count, detections).
+    """
+    count = 0
+    parts = []
+    dets_all = []
+    for chunk in _chunks(text):
+        dets = detect(chunk)
+        secrets_found = sum(1 for d in dets if d.type == "SECRET")
+        if secrets_found:
+            raise Blocked("the file contains a password or a key (%d match(es)), so it was "
+                          "stopped" % secrets_found)
+        dets_all.extend(dets)
+        if dets:
+            safe, local = mask(chunk, dets)
+            for token, value in local.items():
+                known = by_value.get(value)
+                canon = known or _canonical_token(_token_kind(token), value, mapping)
+                if canon != token:
+                    safe = safe.replace(token, canon)
+                if not known:
+                    by_value[value] = canon
+                    mapping[canon] = value
+            count += len(dets)
+        else:
+            safe = chunk
+        safe = _sweep(safe, by_value)
+        safe = _seal(safe, mapping, by_value)
+        _check_integrity(safe, mapping)
+        parts.append(safe)
+    return "".join(parts), count, dets_all
+
+
+def _mask_into(text: str, mapping: dict, by_value: dict):
+    safe, count, _dets = _mask_piece(text, mapping, by_value)
+    return safe, count
+
+
+def protect_text_document(text: str):
+    """Mask a whole text document. One value gets one token for the document."""
+    if not text or not text.strip():
+        raise Blocked("the file has no text to protect")
+    mapping, by_value = {}, {}
+    safe, count = _mask_into(text, mapping, by_value)
+    return safe, mapping, count
+
+
+def _protect_text(raw: bytes):
+    if len(raw) > MAX_TEXT_BYTES:
+        raise Blocked("this text file is %d bytes and the limit for text uploads is %d bytes; "
+                      "mask it in the app and upload the masked copy"
+                      % (len(raw), MAX_TEXT_BYTES))
+    text, encoding = _decode_text(raw)
+    safe, mapping, count = protect_text_document(text)
+    return safe.encode("utf-8"), mapping, count, ["encoding: " + encoding]
+
+
+# ---------------------------------------------------------------- xlsx
+def _protect_xlsx(raw: bytes):
+    from file_masker import TokenVault, _make_mask_fn, _verify_output, process_file
+
+    vault = TokenVault()
+    stats = Counter()
+    with tempfile.TemporaryDirectory() as work:
+        src = os.path.join(work, "in.xlsx")
+        dst = os.path.join(work, "out.xlsx")
+        with open(src, "wb") as f:
+            f.write(raw)
+        try:
+            process_file(src, dst, _make_mask_fn(vault, stats), stats, 1, {})
+            _verify_output(dst, vault.mapping)
+        except Blocked:
+            raise
+        except Exception as exc:
+            raise Blocked("the spreadsheet could not be protected (%s)" % type(exc).__name__)
+        with open(dst, "rb") as f:
+            out = f.read()
+    return out, dict(vault.mapping), sum(stats.values()), \
+        ["sheet names replaced with Sheet_1..N, images and metadata dropped"]
+
+
+# ---------------------------------------------------------------- pdf pictures
+def _worth_ocr(width: int, height: int) -> bool:
+    """Can this picture hold a value a person could read?"""
+    if width <= 0 or height <= 0:
+        return False
+    return (min(width, height) >= MIN_IMAGE_SIDE
+            and MIN_IMAGE_PIXELS <= width * height <= MAX_IMAGE_PIXELS)
+
+
+def _image_png(doc, xref: int):
+    """The picture at `xref` as PNG bytes, or None when it cannot be decoded."""
+    import pymupdf
+
+    try:
+        pix = pymupdf.Pixmap(doc, xref)
+        if pix.n - pix.alpha >= 4:            # CMYK: convert, the token colour must survive
+            pix = pymupdf.Pixmap(pymupdf.csRGB, pix)
+        return pix.tobytes("png")
+    except Exception:
+        return None
+
+
+def _seed_vault(vault, mapping: dict) -> None:
+    """Let a picture reuse the token the text layer already minted for a value.
+
+    The text path mints hashed tokens ([[PHONE_F38E]]); the picture vault numbers
+    its own ([[PHONE_1]]). Seeding it with the document's tokens keeps one token
+    per value per document, so the reply restores a value from one entry and the
+    reader sees the same token in the text and on the picture.
+    """
+    by = getattr(vault, "_by", None)
+    key = getattr(vault, "_key", None)
+    if by is None or key is None:      # a vault that changed shape just numbers its own
+        return
+    for token, value in mapping.items():
+        kind = _token_kind(token)
+        if kind == "VALUE":
+            continue
+        try:
+            by.setdefault(key(kind, value), token)
+            # the token must also be in the map the reply restores from, or a picture
+            # that reuses it would hand out a token nothing can turn back
+            vault.mapping.setdefault(by[key(kind, value)], value)
+        except Exception:
+            return
+
+
+def _protect_pdf_images(doc, mapping: dict, by_value: dict):
+    """Mask the pictures embedded in a text-layer PDF, in place.
+
+    A picture inside a document is the same problem as a picture uploaded on its
+    own, so it goes through the same engine with the same vault, and its tokens
+    join the document map so the reply can put the values back. A picture that
+    cannot be protected refuses the whole file: the text layer being clean is no
+    promise about what is printed on the pictures.
+
+    Returns (masked, checked, skipped). Adds the new picture tokens to `mapping`.
+    """
+    import io as _io
+
+    import ocr_engine
+    from PIL import Image, ImageChops
+
+    vault = _vault()
+    _seed_vault(vault, mapping)
+    masked = checked = skipped = 0
+    seen = set()
+    for page_no, page in enumerate(doc, 1):
+        try:
+            infos = page.get_images(full=True)
+        except Exception:
+            raise Blocked("the pictures in this PDF could not be read, so it was not sent")
+        for info in infos:
+            xref, width, height = info[0], info[2], info[3]
+            if xref in seen:
+                continue                  # the same picture on several pages is checked once
+            seen.add(xref)
+            if not _worth_ocr(width, height):
+                skipped += 1
+                continue
+            if checked >= MAX_IMAGES_OCR:
+                raise Blocked("this PDF has more pictures to check than the upload path does "
+                              "(%d), so it was not sent; mask it in the app and upload the "
+                              "masked copy" % MAX_IMAGES_OCR)
+            png = _image_png(doc, xref)
+            if png is None:
+                raise Blocked("a picture on page %d could not be read, so the file was not sent"
+                              % page_no)
+            try:
+                original = Image.open(_io.BytesIO(png)).convert("RGB")
+            except Exception:
+                raise Blocked("a picture on page %d could not be read, so the file was not sent"
+                              % page_no)
+            checked += 1
+            try:
+                protected, _types = ocr_engine.protect_image_obj(original, mode="token",
+                                                                 vault=vault)
+            except ocr_engine.OcrBlocked as exc:
+                if "no readable text" in str(exc):
+                    # An illustration, not a document: there is nothing in it to mask.
+                    skipped += 1
+                    continue
+                raise Blocked("the picture on page %d was stopped: %s" % (page_no, exc))
+            except Exception as exc:
+                raise Blocked("the picture on page %d could not be protected (%s)"
+                              % (page_no, type(exc).__name__))
+            if ImageChops.difference(original, protected.convert("RGB")).getbbox() is None:
+                skipped += 1              # nothing sensitive in it: keep the original bytes
+                continue
+            buf = _io.BytesIO()
+            protected.save(buf, "PNG")
+            stream = buf.getvalue()
+            if len(stream) > 4_000_000:   # a masked photograph: PNG would balloon the file
+                buf = _io.BytesIO()
+                protected.save(buf, "JPEG", quality=88)
+                stream = buf.getvalue()
+            try:
+                page.replace_image(xref, stream=stream)
+            except AttributeError:
+                import pymupdf
+                raise Blocked("this PyMuPDF (%s) is too old to replace a picture in place, so the "
+                              "file was not sent; run pip install -U pymupdf and try again"
+                              % (pymupdf.version[0],))
+            except Exception:
+                raise Blocked("a picture on page %d could not be replaced, so the file was not "
+                              "sent" % page_no)
+            masked += 1
+
+    # The vault is per process, like the OCR path's: a token handed out for an
+    # earlier upload is still the token for that value, so take the whole map and
+    # let the reply restore from it.
+    for token, value in vault.mapping.items():
+        mapping.setdefault(token, value)
+        by_value.setdefault(value, token)
+    return masked, checked, skipped
+
+
+# ---------------------------------------------------------------- pdf
+class NeedsOcr(Exception):
+    """The text layer is there but cannot be edited safely; use the scan path."""
+
+
+def _pdf_pages_text(raw: bytes):
+    """Per-page text, page count, and whether this PDF needs the OCR path."""
+    import pymupdf
+
+    try:
+        doc = pymupdf.open(stream=raw, filetype="pdf")
+    except Exception:
+        raise Blocked("the PDF could not be opened, so it was not sent")
+    try:
+        if doc.needs_pass or doc.is_encrypted:
+            raise Blocked("this PDF is password-protected, so GovShield cannot read it")
+        pages = doc.page_count
+        if pages == 0:
+            raise Blocked("the PDF has no pages")
+        if pages > MAX_PDF_PAGES:
+            raise Blocked("this PDF has %d pages and the limit is %d" % (pages, MAX_PDF_PAGES))
+        texts = [(page.get_text("text") or "") for page in doc]
+    finally:
+        doc.close()
+
+    # A page with almost no text is a scan. A page with Arabic text also takes
+    # the scan path: writing Arabic back into a PDF as text loses the shaping
+    # and the text layer comes back scrambled, so tokens would not be readable.
+    needs_ocr = any(len(re.sub(r"\s+", "", t)) < 25 for t in texts) or \
+        any(re.search(r"[\u0600-\u06FF]", t) for t in texts)
+    return texts, pages, needs_ocr
+
+
+def _fit_size(token: str, rect, start: float = 9.0, floor: float = 5.0) -> float:
+    import pymupdf
+    size = start
+    width = max(rect.width - 0.5, 1.0)
+    while size > floor and pymupdf.get_text_length(token, fontname="helv", fontsize=size) > width:
+        size -= 0.5
+    return size
+
+
+def _protect_pdf_text(raw: bytes, pages_text):
+    """Redact every detected value in place and put its token there as text.
+
+    Keeps the original layout, fonts and images. A value the page cannot locate
+    exactly (split across lines, drawn as a graphic) means the text path cannot
+    be trusted, so the caller falls back to the OCR path.
+    """
+    import pymupdf
+
+    doc = pymupdf.open(stream=raw, filetype="pdf")
+    mapping, by_value = {}, {}
+    count = 0
+    try:
+        for page, text in zip(doc, pages_text):
+            _safe, n, dets = _mask_piece(text, mapping, by_value)
+            count += n
+            for value in sorted({d.value for d in dets}, key=len, reverse=True):
+                token = by_value.get(value)
+                if not token:
+                    continue
+                rects = page.search_for(value)
+                if not rects:
+                    raise NeedsOcr()
+                for rect in rects:
+                    page.add_redact_annot(rect, text=token, fontname="helv",
+                                          fontsize=_fit_size(token, rect))
+            page.apply_redactions()
+        masked_imgs, checked_imgs, skipped_imgs = _protect_pdf_images(doc, mapping, by_value)
+        doc.set_metadata({})
+        try:
+            doc.del_xml_metadata()
+        except Exception:
+            pass
+        out = doc.tobytes(garbage=4, deflate=True, clean=True)
+    finally:
+        doc.close()
+    _verify_pdf(out, mapping)
+    notes = ["values redacted in place, tokens left as text"]
+    if checked_imgs or masked_imgs:
+        notes.append("%d picture(s) checked, %d masked, %d left as they were"
+                     % (checked_imgs, masked_imgs, skipped_imgs))
+    return out, mapping, count, notes
+
+
+def _verify_pdf(out: bytes, mapping: dict):
+    """Nothing of the original may still be readable in the protected PDF."""
+    import pymupdf
+
+    doc = pymupdf.open(stream=out, filetype="pdf")
+    try:
+        meta = " ".join(str(v) for v in (doc.metadata or {}).values() if v)
+        text = "\n".join((page.get_text("text") or "") for page in doc)
+    finally:
+        doc.close()
+    flat = re.sub(r"\s+", " ", text)
+    flat_meta = re.sub(r"\s+", " ", meta)
+    for value in mapping.values():
+        if not value:
+            continue
+        needle = re.sub(r"\s+", " ", value)
+        if needle in flat or needle in flat_meta:
+            raise Blocked("an original value was still readable in the protected PDF")
+
+
+# ---------------------------------------------------------------- ocr
+def _vault():
+    global _IMAGE_VAULT
+    if _IMAGE_VAULT is None:
+        from ocr_engine import ImageVault
+        _IMAGE_VAULT = ImageVault()
+    return _IMAGE_VAULT
+
+
+def _protect_ocr(raw: bytes, ext: str, pages: int = 0):
+    import ocr_engine
+
+    ready, reason = ocr_engine.ocr_ready()
+    if not ready:
+        raise Blocked("OCR is not available on this machine: " + reason)
+    if pages > OCR_PAGE_CAP:
+        raise Blocked("this scan is %d pages and the extension path masks up to %d; "
+                      "mask it in the app and upload the masked copy" % (pages, OCR_PAGE_CAP))
+
+    vault = _vault()
+    with tempfile.TemporaryDirectory() as work:
+        src = os.path.join(work, "in" + ext)
+        dst = os.path.join(work, "out" + ext)
+        with open(src, "wb") as f:
+            f.write(raw)
+        try:
+            result = ocr_engine.protect_file(src, dst, "token", vault)
+        except ocr_engine.OcrBlocked as exc:
+            # Every OcrBlocked reason is a fixed sentence about the page ("no readable
+            # text found", "sensitive pattern still readable"), never the content of the
+            # file, so it is safe to show and it is the part she needs to act on.
+            raise Blocked("the scan was stopped: %s" % exc)
+        except Exception as exc:
+            raise Blocked("the scan could not be protected (%s)" % type(exc).__name__)
+        with open(dst, "rb") as f:
+            out = f.read()
+
+    notes = ["protected from the pixels: nothing of the original image is kept"]
+    if result.get("fallbacks"):
+        notes.append("%d item(s) had to stay as black boxes instead of tokens"
+                     % result["fallbacks"])
+    return out, dict(result.get("mapping") or {}), sum(result.get("stats", {}).values()), notes
+
+
+def _webp_frames(raw: bytes) -> int:
+    """How many frames a WebP holds, read from the container.
+
+    Pillow only reports n_frames when its animation plugin is built in; without it
+    the file opens as a single picture and the rest would be dropped silently, so
+    count the frame chunks ourselves.
+    """
+    if raw[:4] != b"RIFF" or raw[8:12] != b"WEBP":
+        return 1
+    frames, i = 0, 12
+    while i + 8 <= len(raw):
+        tag = raw[i:i + 4]
+        size = int.from_bytes(raw[i + 4:i + 8], "little")
+        if tag == b"ANMF":
+            frames += 1
+        i += 8 + size + (size & 1)
+    return frames or 1
+
+
+def _decode_picture(raw: bytes):
+    """One still picture as RGB, with the two refusals this path must make itself."""
+    import io as _io
+
+    from PIL import Image, ImageOps, features
+
+    if not features.check("webp"):
+        raise Blocked("this computer's Pillow cannot read WebP pictures, and ChatGPT sends "
+                      "every picture as WebP; run  py -m pip install -U pillow  and try again")
+    try:
+        im = Image.open(_io.BytesIO(raw))
+    except Exception:
+        raise Blocked("this picture could not be read, so it was not sent")
+    try:
+        frames = max(int(getattr(im, "n_frames", 1) or 1), _webp_frames(raw))
+        if frames > 1:
+            raise Blocked("this is an animated picture (%d frames) and the extension masks one "
+                          "frame at a time, so masking it would silently drop the rest; mask it "
+                          "in the app and upload the masked copy" % frames)
+        im = ImageOps.exif_transpose(im)
+        if im.width * im.height > MAX_IMAGE_PIXELS:
+            raise Blocked("this picture is %dx%d, more than the %d pixels the upload path masks; "
+                          "mask it in the app and upload the masked copy"
+                          % (im.width, im.height, MAX_IMAGE_PIXELS))
+        if im.mode in ("RGBA", "LA", "P"):
+            im = im.convert("RGBA")
+            bg = Image.new("RGB", im.size, (255, 255, 255))
+            bg.paste(im, mask=im.split()[-1])
+            im = bg
+        return im.convert("RGB")
+    finally:
+        im.close()
+
+
+def _pad_webp(data: bytes, target: int) -> bytes:
+    """Pad a WebP with a RIFF JUNK chunk so the file is exactly `target` bytes."""
+    gap = target - len(data)
+    payload = gap - 8 if gap % 2 == 0 else gap - 9
+    if payload < 0:
+        raise Blocked("the masked picture would be %d bytes and the original is %d, so the two "
+                      "sizes cannot be made to agree; mask it in the app and upload the masked "
+                      "copy" % (len(data), target))
+    chunk = b"JUNK" + payload.to_bytes(4, "little") + (b"\x00" * payload) + (b"\x00" * (payload % 2))
+    out = bytearray(data + chunk)
+    out[4:8] = (len(out) - 8).to_bytes(4, "little")
+    return bytes(out)
+
+
+def _encode_webp(img, target: int) -> bytes:
+    """The masked picture as WebP, exactly `target` bytes long.
+
+    Why the length has to match: on the image path the page declares the picture's
+    size in the POST that starts the upload, before the bytes are sent, and nothing
+    later restates it (the PDF path does, in claim_and_finish). A masked file of a
+    different length leaves that declaration wrong, which is what broke her upload.
+    Keeping the length identical means every declaration the page already made stays
+    true, on this flow and on any other.
+
+    Lossless when it fits in the budget, otherwise the highest quality that does.
+    """
+    import io as _io
+
+    best = None
+    buf = _io.BytesIO()
+    try:
+        img.save(buf, "WEBP", lossless=True, quality=100, method=0)
+        if len(buf.getvalue()) <= target - 8:
+            best = buf.getvalue()
+    except Exception:
+        pass
+    if best is None:
+        for q in (95, 92, 90, 85, 80, 75, 70, 65, 60, 50, 40, 30):
+            buf = _io.BytesIO()
+            try:
+                img.save(buf, "WEBP", quality=q, method=4)
+            except Exception:
+                raise Blocked("this computer's Pillow cannot write WebP pictures, so the masked "
+                              "copy would arrive in a different format than the page expects; run "
+                              "py -m pip install -U pillow  and try again")
+            if len(buf.getvalue()) <= target - 8:
+                best = buf.getvalue()
+                break
+    if best is None:
+        raise Blocked("the masked picture would be larger than the original, and this upload "
+                      "path needs both to be the same length; mask it in the app and upload the "
+                      "masked copy")
+    return _pad_webp(best, target)
+
+
+def _protect_webp(raw: bytes):
+    """Mask a WebP picture and hand it back as WebP.
+
+    ChatGPT re-encodes a picture to WebP before the PUT the extension intercepts, so WebP
+    is the format the image path actually sees. It goes back as WebP, which keeps the bytes
+    and the type the page already declared in agreement, so nothing downstream changes.
+    """
+    import ocr_engine
+
+    img = _decode_picture(raw)
+    ready, reason = ocr_engine.ocr_ready()
+    if not ready:
+        raise Blocked("OCR is not available on this machine: " + reason)
+
+    vault = _vault()
+    work = vault.clone()              # a blocked picture leaves no tokens behind
+    work.fallbacks = 0
+    try:
+        protected, types = ocr_engine.protect_image_obj(img, mode="token", vault=work)
+    except ocr_engine.OcrBlocked as exc:
+        raise Blocked("the picture was stopped: %s" % exc)
+    except Exception as exc:
+        raise Blocked("the picture could not be protected (%s)" % type(exc).__name__)
+    vault.adopt(work)
+
+    out = _encode_webp(protected, len(raw))
+    notes = ["protected from the pixels: nothing of the original image is kept",
+             "same length as the original, %d bytes, so the upload keeps the size it "
+             "declared" % len(out)]
+    if work.fallbacks:
+        notes.append("%d item(s) had to stay as black boxes instead of tokens"
+                     % work.fallbacks)
+    return out, dict(vault.mapping), sum(types.values()), notes
+
+
+# ---------------------------------------------------------------- entry point
+def protect_file_bytes(raw: bytes, mime: str = "", mode: str = "token", filename: str = ""):
+    """Mask one uploaded file.
+
+    Returns {"status", "kind", "mime_type", "bytes", "mapping", "count", "notes"}.
+    Raises Blocked when the file must not leave the browser.
+    """
+    if not raw:
+        raise Blocked("the file is empty")
+    if len(raw) > MAX_FILE_BYTES:
+        raise Blocked("the file is %d bytes and the limit for uploads is %d bytes"
+                      % (len(raw), MAX_FILE_BYTES))
+
+    kind = kind_of(mime, raw)
+    notes = []
+
+    if kind == KIND_TEXT:
+        out, mapping, count, notes = _protect_text(raw)
+        out_mime = "text/plain"
+
+    elif kind == KIND_XLSX:
+        out, mapping, count, notes = _protect_xlsx(raw)
+        out_mime = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+
+    elif kind == KIND_PDF_TEXT:
+        pages_text, pages, needs_ocr = _pdf_pages_text(raw)
+        if needs_ocr:
+            kind = KIND_PDF_OCR
+            out, mapping, count, notes = _protect_ocr(raw, ".pdf", pages)
+        else:
+            try:
+                out, mapping, count, notes = _protect_pdf_text(raw, pages_text)
+            except NeedsOcr:
+                kind = KIND_PDF_OCR
+                out, mapping, count, notes = _protect_ocr(raw, ".pdf", pages)
+                notes.append("a value could not be located in the text layer, so the pages were scanned")
+        out_mime = "application/pdf"
+
+    elif kind == KIND_IMAGE:
+        if _is_webp(raw):
+            ext = ".webp"
+            out, mapping, count, notes = _protect_webp(raw)   # one decode, not two
+        else:
+            ext = _IMAGE_FORMATS.get(_image_format(raw)) or _image_ext(mime)
+            out, mapping, count, notes = _protect_ocr(raw, ext)
+        out_mime = _EXT_MIMES.get(ext, "image/png")
+        if ext in (".tif", ".bmp"):
+            notes.append("uploaded as %s; ChatGPT may not preview it" % ext)
+
+    elif kind == "archive":
+        raise Blocked("this is a zip or a Word document, which GovShield does not open yet; "
+                      "upload the files inside it one by one (DOCX is planned for Phase 2)")
+    elif kind == "ole2":
+        raise Blocked("this is an old or password-protected Excel file, which GovShield does "
+                      "not support; save it as .xlsx and upload it again")
+    elif kind.startswith("image:"):
+        raise Blocked("this image format is not supported; GovShield masks PNG, JPEG, WebP, "
+                      "BMP and TIFF")
+    elif kind == "binary":
+        raise Blocked("this file is not text, a spreadsheet, a PDF or an image, so GovShield "
+                      "cannot mask it")
+    else:
+        raise Blocked("GovShield does not recognise this file type (%s)" % kind)
+
+    return {
+        "status": "protected",
+        "kind": kind,
+        "mime_type": out_mime,
+        "bytes": out,
+        "mapping": mapping,
+        "count": count,
+        "notes": notes,
+    }

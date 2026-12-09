@@ -16,3 +16,6 @@ samples/
 *.masked.*
 *.restored.*
 .streamlit/secrets.toml
+
+# Delivery copies from WhatsApp. Never committed.
+_incoming/

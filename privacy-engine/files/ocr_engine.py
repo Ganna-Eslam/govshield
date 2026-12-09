@@ -135,8 +135,13 @@ def _prepare(img, kind):
     g = ImageOps.autocontrast(img.convert("L"))
     longest = max(g.size)
     scale = 1.0
-    if longest < 2000:
-        scale = min(3.0, 2000 / longest)
+    # Upscaling buys legibility on a small picture, and costs Tesseract time in
+    # proportion to the pixels it adds. Measured on a 1240x780 ID card: upscaling it
+    # to 1999x1258 changed nothing it read (same three tokens, same black boxes) and
+    # made each of the four OCR calls about twice as slow. So only a genuinely small
+    # picture gets the boost.
+    if longest < 1200:
+        scale = min(3.0, 1200 / longest)
     elif longest > 5000:
         scale = 5000 / longest
     if scale != 1.0:
