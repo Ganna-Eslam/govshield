@@ -641,6 +641,140 @@
     return { name: "maskConversation leaves a body without triggers alone", pass: ok, detail: "body unchanged " + (t.body === body) + ", map size " + t.map.size };
   });
 
+  // ---- uploads --------------------------------------------------------------
+
+  function b64ToText(b64) {
+    const bin = atob(b64);
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    return new TextDecoder().decode(bytes);
+  }
+
+  test("upload: the bytes that reach the service are the file, unchanged", async () => {
+    const original = "سطر عربي\r\nphone 01012345678\r\n";
+    let seen = null;
+    ns.setFileTransport(async (payload) => {
+      seen = payload.bytes;
+      return { status: "protected", bytes: new TextEncoder().encode("masked").buffer, mapping: {}, kind: "text" };
+    });
+    await ns.maskUploadBlob(new Blob([original], { type: "text/plain" }));
+    ns.setFileTransport(null);
+    const back = seen === null ? "" : b64ToText(seen);
+    return {
+      name: "upload: the bytes that reach the service are the file, unchanged",
+      pass: back === original,
+      detail: "round trip " + (back === original ? "identical" : JSON.stringify(back.slice(0, 40)))
+    };
+  });
+
+  test("upload: masked bytes and the new size come back", async () => {
+    const masked = new TextEncoder().encode("phone [[PHONE_A1B2]]");
+    ns.setFileTransport(async () => ({
+      status: "protected", bytes: masked.buffer.slice(0),
+      mapping: { "[[PHONE_A1B2]]": "01012345678" }, kind: "text", mime_type: "text/plain"
+    }));
+    const blob = new Blob(["phone 01012345678"], { type: "text/plain" });
+    const r = await ns.maskUploadBlob(blob);
+    ns.setFileTransport(null);
+    const text = await r.blob.text();
+    const ok = text === "phone [[PHONE_A1B2]]" && r.size_in === blob.size
+      && r.blob.size === masked.length && r.blob.type === "text/plain"
+      && Object.keys(r.mapping).length === 1 && r.kind === "text";
+    return { name: "upload: masked bytes and the new size come back", pass: ok,
+      detail: "text " + JSON.stringify(text) + ", sizes " + blob.size + " -> " + r.blob.size };
+  });
+
+  test("upload: a picture of the same length goes through", async () => {
+    const blob = new Blob([new Uint8Array(40)], { type: "image/webp" });
+    ns.setFileTransport(async () => ({
+      status: "protected", bytes: new Uint8Array(40).buffer, mapping: {}, kind: "image",
+      mime_type: "image/webp"
+    }));
+    const r = await ns.maskUploadBlob(blob);
+    ns.setFileTransport(null);
+    const ok = r.blob.size === blob.size && r.blob.type === "image/webp";
+    return { name: "upload: a picture of the same length goes through", pass: ok,
+      detail: "sizes " + blob.size + " -> " + r.blob.size + ", type " + r.blob.type };
+  });
+
+  test("upload: a picture whose masked length changed is stopped here", async () => {
+    const blob = new Blob([new Uint8Array(40)], { type: "image/webp" });
+    ns.setFileTransport(async () => ({
+      status: "protected", bytes: new Uint8Array(55).buffer, mapping: {}, kind: "image",
+      mime_type: "image/webp"
+    }));
+    let why = "";
+    try {
+      await ns.maskUploadBlob(blob);
+    } catch (e) {
+      why = String(e && e.message);
+    }
+    ns.setFileTransport(null);
+    const ok = why.indexOf("declares the size") >= 0 && why.indexOf("55") >= 0;
+    return { name: "upload: a picture whose masked length changed is stopped here", pass: ok, detail: why };
+  });
+
+  test("upload: a refusal rejects with the service reason", async () => {
+    ns.setFileTransport(async () => ({ status: "blocked", outbound_allowed: false, reason: "the file contains a password or a key, so it was stopped" }));
+    let why = "";
+    try {
+      await ns.maskUploadBlob(new Blob(["password: Hunter2xyz"], { type: "text/plain" }));
+    } catch (e) {
+      why = String(e && e.message);
+    }
+    ns.setFileTransport(null);
+    return { name: "upload: a refusal rejects with the service reason", pass: why.indexOf("password") >= 0, detail: why };
+  });
+
+  test("upload: an empty file is refused before any request", async () => {
+    let called = false;
+    ns.setFileTransport(async () => { called = true; return { status: "protected", bytes: new ArrayBuffer(4), mapping: {} }; });
+    let why = "";
+    try {
+      await ns.maskUploadBlob(new Blob([], { type: "text/plain" }));
+    } catch (e) {
+      why = String(e && e.message);
+    }
+    ns.setFileTransport(null);
+    return { name: "upload: an empty file is refused before any request",
+      pass: !called && why.indexOf("empty") >= 0, detail: "called " + called + ", " + why };
+  });
+
+  test("upload: an oversized file is refused before any request", async () => {
+    let called = false;
+    ns.setFileTransport(async () => { called = true; return { status: "protected", bytes: new ArrayBuffer(4), mapping: {} }; });
+    let why = "";
+    try {
+      await ns.maskUploadBlob(new Blob([new Uint8Array(5 * 1024 * 1024 + 1)], { type: "text/plain" }));
+    } catch (e) {
+      why = String(e && e.message);
+    }
+    ns.setFileTransport(null);
+    return { name: "upload: an oversized file is refused before any request",
+      pass: !called && why.indexOf("masks up to") >= 0, detail: "called " + called + ", " + why };
+  });
+
+  test("upload: the attachment size is fixed by the upload id", () => {
+    const hex = "0000000073108246a25019decf5c737a";
+    ns.recordUploadFix(hex, 50, 56, "");
+    const body = { messages: [{ metadata: { attachments: [{ id: "file_" + hex, size: 50 }] } }] };
+    const n = ns.fixAttachmentSizes(body);
+    const size = body.messages[0].metadata.attachments[0].size;
+    return { name: "upload: the attachment size is fixed by the upload id",
+      pass: n === 1 && size === 56, detail: "adjusted " + n + ", size " + size };
+  });
+
+  test("upload: an attachment from another upload is left alone", () => {
+    const mine = "11111111111111111111111111111111";
+    const other = "22222222222222222222222222222222";
+    ns.recordUploadFix(mine, 10, 12, "");
+    const body = { messages: [{ metadata: { attachments: [{ id: "file_" + other, size: 10 }] } }] };
+    const n = ns.fixAttachmentSizes(body);
+    const size = body.messages[0].metadata.attachments[0].size;
+    return { name: "upload: an attachment from another upload is left alone",
+      pass: n === 0 && size === 10, detail: "adjusted " + n + ", size " + size };
+  });
+
   // ---- runner ---------------------------------------------------------------
 
   async function run() {

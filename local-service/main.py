@@ -1,17 +1,23 @@
-﻿import os
+﻿import base64
+import os
 import secrets
 import sys
 import threading
 import time
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI, Header, HTTPException
+from fastapi import FastAPI, File, Form, Header, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
 BASE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-sys.path.insert(0, os.path.join(BASE, "privacy-engine"))
+HERE = os.path.dirname(os.path.abspath(__file__))
+for _p in (HERE, os.path.join(BASE, "privacy-engine")):
+    if _p not in sys.path:
+        sys.path.insert(0, _p)
 import pipeline  # noqa: E402
+# Uploaded files: same engines, routing lives in file_protect.py
+from file_protect import Blocked, protect_file_bytes  # noqa: E402
 
 # Extension policy: a plain secret (password, token) is REMOVED and the message continues;
 # private keys and cloud keys BLOCK the whole message. GOVSHIELD_POLICY (if set) overrides.
@@ -161,6 +167,50 @@ def protect_text(req: ProtectRequest, x_govshield_token: str | None = Header(def
     return payload
 
 
+@app.post("/api/v1/protect/file")
+async def protect_file(
+    file: UploadFile = File(...),
+    session_id: str = Form(..., min_length=1, max_length=64),
+    mode: str = Form("token"),
+    x_govshield_token: str | None = Header(default=None),
+):
+    """Mask the bytes of one uploaded file.
+
+    The extension calls this before it lets the upload leave the browser. The
+    answer carries the masked bytes (base64), the token map and the mime type to
+    send them as, or a refusal the caller must honour: on "blocked" nothing may
+    be sent. The map of a file is kept in memory with the session (same TTL) so
+    the restore endpoint can put the values back; it dies with the session.
+    """
+    check_token(x_govshield_token)
+    raw = await file.read()
+    try:
+        result = protect_file_bytes(raw, file.content_type or "", mode, file.filename or "")
+    except Blocked as exc:
+        return {"status": "blocked", "outbound_allowed": False, "reason": exc.reason}
+    except Exception as exc:                 # Fail-closed; only the type, never the text
+        return {"status": "blocked", "outbound_allowed": False,
+                "reason": "error: %s" % type(exc).__name__}
+
+    _acquire(session_id)
+    with _LOCK:
+        entry = SESSIONS.get(session_id)
+        if entry is not None:
+            entry.setdefault("files", {}).update(result["mapping"])
+    return {
+        "status": "protected",
+        "outbound_allowed": True,
+        "kind": result["kind"],
+        "mime_type": result["mime_type"],
+        "size_in": len(raw),
+        "size_out": len(result["bytes"]),
+        "detections_count": result["count"],
+        "bytes_b64": base64.b64encode(result["bytes"]).decode("ascii"),
+        "mapping": result["mapping"],
+        "notes": result["notes"],
+    }
+
+
 @app.post("/api/v1/restore/response")
 def restore_response(req: RestoreRequest, x_govshield_token: str | None = Header(default=None)):
     check_token(x_govshield_token)
@@ -172,7 +222,10 @@ def restore_response(req: RestoreRequest, x_govshield_token: str | None = Header
     if not entry:
         return {"text": req.text, "restored": False}        # جلسة مجهولة أو منتهية: النص زي ما هو
     try:
-        return {"text": pipeline.restore_text(req.text, entry["pid"]), "restored": True}
+        text = pipeline.restore_text(req.text, entry["pid"])
+        for tok, val in entry.get("files", {}).items():   # tokens minted for uploaded files
+            text = text.replace(tok, val)
+        return {"text": text, "restored": True}
     except KeyError:
         with _LOCK:
             _close(req.session_id)
