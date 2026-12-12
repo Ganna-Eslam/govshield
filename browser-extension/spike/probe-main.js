@@ -2,6 +2,11 @@
 // masking is real: the outgoing text goes to the local GovShield service, comes back
 // masked with a token map, and the streamed reply is rewritten with that map.
 //
+// v5.5 masks uploaded files: the raw bytes of an upload (XHR PUT to
+// <bucket>.oaiusercontent.com/files/<uuid>/raw) go to the local service before
+// they leave the browser, come back masked, and the sizes in claim_and_finish and
+// in the chat request are corrected to match. Any failure aborts the upload.
+//
 // v5.1 adds the read path that renders after the stream: the page fetches the stored
 // conversation back over GET /backend-api/conversations/<id> (and the conversation list)
 // and renders the reply from that JSON, where the server kept the tokens. Those responses
@@ -24,10 +29,16 @@
 // Use a separate Chrome profile, a test account and fake text only.
 (() => {
   const TAG = "[GovShield spike]";
-  const VERSION = "v5.2";
+  const VERSION = "v5.5";
   const MODE = "service"; // "service" | "test"
   const DEBUG = true; // temporary: per-rewrite path + length logging, and GET logging on conversation reads
-  const SERVICE_TIMEOUT_MS = 4000; // a send waits at most this long for the local service
+  // How long one relayed call may wait. A text send or a map read is a local, fast
+  // call. A file goes through OCR: a card measured 4.7 s on a fast machine and can
+  // be several times that on a slow one, so it gets a generous limit. The service
+  // worker stops its own file call at 140 s (background.js), so this sits above
+  // that and only fires when the extension itself has stopped answering.
+  const SEND_TIMEOUT_MS = 25000;   // one text send, or one map read
+  const FILE_TIMEOUT_MS = 150000;  // one file through the service, OCR included
   const origFetch = window.fetch;
   const CONV_PATH = "/backend-api/f/conversation";
   const CONV_LIST_PATH = "/backend-api/conversations";
@@ -41,6 +52,12 @@
   const strictTokenRe = () => /\[\[[A-Z][A-Z0-9_]{0,30}_[0-9A-F]{2,8}\]\]/g;
   const CLAIM_SUFFIX = "/claim_and_finish";
   const UPLOAD_HOST_SUFFIX = ".oaiusercontent.com";
+  // The raw bytes of an upload go out in exactly one request: an XHR PUT to
+  // <bucket>.oaiusercontent.com/files/<uuid>/raw (proven from the 6 Dec capture).
+  const UPLOAD_PATH_RE = /\/files\/([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})\/raw$/;
+  // The local service caps the file itself; this cap is only about how much can
+  // travel base64 through the bridge without a visible stall.
+  const MAX_UPLOAD_BYTES = 5 * 1024 * 1024;
   const TRIGGER = "PINEAPPLE";
   const REPLACEMENT = "[[PERSON_TEST]]";
   const BLOCK_WORD = "BLOCKME";
@@ -51,8 +68,10 @@
   const NOISY = ["/ces/", "/bazaar/", "/amphora/", "/sentinel/", "/wham/", "implicit_message_feedback",
     "conversation/prepare", "conversation/init"];
   const NOISY_HOSTS = ["ab.chatgpt.com", "bzr.openai.com"];
-  let sizeFix = null; // { from, to } is set when an uploaded file was replaced
-  const uploadTokens = new Map(); // token -> original text, learned from uploaded files
+  let sizeFix = null; // test mode only: { from, to } for the PINEAPPLE upload hook
+  const uploadFixes = new Map(); // upload id (hex) -> { from, to, name } for every masked upload
+  const uploadTokens = new Map(); // test mode only: token -> original text
+  let fileTransport = null; // self-test override: setFileTransport(payload => Promise<serviceJson>)
   let lastBlock = ""; // last reason a send was stopped, for the self-test page and debugging
   let extensionStale = false; // true once this page has outlived an extension reload
 
@@ -567,11 +586,15 @@
     mapTransport = typeof fn === "function" ? fn : null;
   }
 
-  function bridgeRequest(payload) {
+  function bridgeRequest(payload, limit, timeoutMessage) {
+    const ms = limit || SEND_TIMEOUT_MS;
+    const why = timeoutMessage
+      || ("the local GovShield service did not answer within " + Math.round(ms / 1000)
+          + " s, so nothing was sent. Check that the service window is still running, then try again.");
     return new Promise((resolve, reject) => {
       const id = "gs-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 10);
       let done = false;
-      const timer = setTimeout(() => finish(new Error("the local service bridge did not answer in " + SERVICE_TIMEOUT_MS + " ms")), SERVICE_TIMEOUT_MS);
+      const timer = setTimeout(() => finish(new Error(why)), ms);
       function finish(err, value) {
         if (done) return;
         done = true;
@@ -615,21 +638,160 @@
     return slots;
   }
 
-  // Same attachment-size bookkeeping as v4.2: an uploaded text file that was
-  // replaced changed size, and the request states the size it sent.
+  // The chat request states the size of every attachment it sends. A masked
+  // upload has a different size, so the number is corrected here, matched to the
+  // upload by the id in the attachment ("file_" + the hex from the PUT path).
+  function attachmentIdHex(a) {
+    if (!a || typeof a.id !== "string") return null;
+    const m = /^file_([0-9a-fA-F]{32})$/.exec(a.id);
+    return m ? m[1].toLowerCase() : null;
+  }
+
   function fixAttachmentSizes(obj) {
     let adjusted = 0;
     const messages = obj && Array.isArray(obj.messages) ? obj.messages : [];
     for (const m of messages) {
       const atts = m && m.metadata && Array.isArray(m.metadata.attachments) ? m.metadata.attachments : [];
       for (const a of atts) {
-        if (sizeFix && a && typeof a.size === "number" && a.size === sizeFix.from) {
+        if (!a || typeof a.size !== "number") continue;
+        const hex = attachmentIdHex(a);
+        const fix = hex ? uploadFixes.get(hex) : null;
+        if (fix && a.size === fix.from) {
+          a.size = fix.to;
+          adjusted++;
+          continue;
+        }
+        if (sizeFix && a.size === sizeFix.from) { // test mode
           a.size = sizeFix.to;
           adjusted++;
         }
       }
     }
     return adjusted;
+  }
+
+  // ---------------------------------------------------------------- uploads
+  // One masked upload: the bytes go to the local service, come back masked, and
+  // the Blob that leaves the browser is the masked one. Anything that goes wrong
+  // rejects, and the caller aborts the request: the original bytes never leave.
+  function bufToB64(buf) {
+    const bytes = new Uint8Array(buf);
+    let out = "";
+    for (let i = 0; i < bytes.length; i += 8192) {
+      out += String.fromCharCode.apply(null, bytes.subarray(i, i + 8192));
+    }
+    return btoa(out);
+  }
+
+  function uploadIdOf(u) {
+    const m = UPLOAD_PATH_RE.exec(u.pathname || "");
+    return m ? m[1].replace(/-/g, "").toLowerCase() : null;
+  }
+
+  function recordUploadFix(upId, from, to, name) {
+    if (!upId) return;
+    uploadFixes.set(upId, { from: from, to: to, name: name || "" });
+  }
+
+  function setFileTransport(fn) {
+    fileTransport = typeof fn === "function" ? fn : null;
+  }
+
+  async function maskUploadBlob(blob) {
+    if (!blob || typeof blob.size !== "number") throw new Error("the upload body is not a file");
+    if (!blob.size) throw new Error("the uploaded file is empty, so it was not sent");
+    if (blob.size > MAX_UPLOAD_BYTES) {
+      throw new Error("the file is " + blob.size + " bytes and this version masks up to "
+        + MAX_UPLOAD_BYTES + " bytes; mask it in the app and upload the masked copy");
+    }
+    const buf = await blob.arrayBuffer();
+    const payload = {
+      op: "file",
+      name: "",
+      mime: blob.type || "",
+      bytes: bufToB64(buf),
+      conversationId: conversationIdFromLocation()
+    };
+    const res = await (fileTransport ? fileTransport(payload) : bridgeRequest(payload,
+      FILE_TIMEOUT_MS,
+      "the protection of this file did not finish within " + Math.round(FILE_TIMEOUT_MS / 1000)
+      + " s, so the file was not uploaded and nothing left the browser. Check that the GovShield "
+      + "service window is still running, then try again."));
+    if (!res || typeof res !== "object") throw new Error("the local service returned nothing for the file");
+    if (res.status !== "protected") {
+      throw new Error("the local service refused the file: " + (res.reason || res.status || "unknown reason"));
+    }
+    const masked = res.bytes;
+    if (!(masked instanceof ArrayBuffer) || !masked.byteLength) {
+      throw new Error("the local service returned no masked file");
+    }
+    if (res.kind === "image" && masked.byteLength !== blob.size) {
+      // The image flow declares the picture's size in the POST that starts the upload
+      // (POST /backend-api/files), before the bytes are sent, and unlike the PDF flow
+      // it has no claim_and_finish afterwards to restate it. A masked picture of a
+      // different length fails there with "Unknown error occurred", so stop here with
+      // something she can act on. The service keeps the length identical for WebP.
+      throw new Error("the masked picture is " + masked.byteLength + " bytes and the original "
+        + "was " + blob.size + ", and this upload path declares the size before the bytes are "
+        + "sent, so the upload would fail; mask it in the app and upload the masked copy");
+    }
+    return {
+      blob: new Blob([masked], { type: res.mime_type || blob.type || "" }),
+      mapping: res.mapping || {},
+      kind: res.kind || "",
+      size_in: blob.size,
+      size_out: masked.byteLength
+    };
+  }
+
+  function uploadDone(blob, r) {
+    note("service: masked upload " + blob.size + " -> " + r.blob.size + " bytes"
+      + (r.kind ? " (" + r.kind + ")" : "")
+      + ", " + Object.keys(r.mapping || {}).length + " token(s) known");
+  }
+
+  function handleUploadXhr(xhr, args, blob, upId) {
+    if (MODE === "test") { // the v4.2 hook, unchanged
+      blob.text().then((t) => {
+        if (t.includes(TRIGGER)) {
+          const nb = new Blob([t.split(TRIGGER).join(REPLACEMENT)], { type: blob.type });
+          sizeFix = { from: blob.size, to: nb.size };
+          uploadTokens.set(REPLACEMENT, TRIGGER);
+          console.log(TAG, "TEST HOOK: upload content replaced, size " + blob.size + " -> " + nb.size);
+          xs.call(xhr, nb);
+        } else {
+          xs.apply(xhr, args);
+        }
+      }).catch(() => xs.apply(xhr, args));
+      return;
+    }
+    maskUploadBlob(blob).then(
+      (r) => {
+        recordUploadFix(upId, blob.size, r.blob.size, "");
+        uploadDone(blob, r);
+        clearBanner();
+        xs.call(xhr, r.blob);
+      },
+      (err) => {
+        try { xhr.abort(); } catch (e) { /* ignore */ }
+        blockReason(err);
+      }
+    );
+  }
+
+  function maskUploadFetch(ctx, input, init, blob, upId) {
+    return maskUploadBlob(blob).then(
+      (r) => {
+        recordUploadFix(upId, blob.size, r.blob.size, "");
+        uploadDone(blob, r);
+        clearBanner();
+        return origFetch.call(ctx, input, Object.assign({}, init, { body: r.blob }));
+      },
+      (err) => {
+        blockReason(err);
+        return Promise.reject(err);
+      }
+    );
   }
 
   // Resolve with { body, mapping, replaced, adjusted, parts }, or reject with a
@@ -1014,11 +1176,16 @@
     let debugRead = false;
     let debugUrl = "";
     let storedId = null; // null = not a stored-conversation read
+    // Read by the upload-response logging after the try block, so they live out
+    // here: a const inside the try would leave that line throwing a ReferenceError
+    // on every request that reaches it.
+    let method = "";
+    let u = null;
     try {
       const isReq = typeof Request !== "undefined" && input instanceof Request;
-      const method = String((init && init.method) || (isReq ? input.method : "GET")).toUpperCase();
+      method = String((init && init.method) || (isReq ? input.method : "GET")).toUpperCase();
       const url = isReq ? input.url : String(input);
-      const u = new URL(url, location.href);
+      u = new URL(url, location.href);
       // DEBUG only: is the conversation also read back over a GET? If a later
       // render path fetches stored text, the token would come back from there.
       debugRead = DEBUG && method === "GET" && u.pathname.indexOf("/backend-api/conversation") === 0;
@@ -1029,16 +1196,29 @@
           : (isReq ? "request-object (body not inspected)" : "none");
         log("fetch", method, url, desc);
         const hasStr = !!init && typeof init.body === "string";
+        if (method === "PUT" && u.host.endsWith(UPLOAD_HOST_SUFFIX) && init && init.body instanceof Blob) {
+          const putId = uploadIdOf(u);
+          if (putId) return maskUploadFetch(this, input, init, init.body, putId);
+        }
         if (trimSlash(u.pathname) === CONV_PATH && method === "POST") {
           isConv = true;
           if (hasStr) convBody = init.body;
           else note("conversation POST without a string body: nothing was masked");
-        } else if (u.pathname.endsWith(CLAIM_SUFFIX) && method === "POST" && sizeFix && hasStr) {
-          const o = JSON.parse(init.body);
-          if (o && o.file_size === sizeFix.from) {
-            o.file_size = sizeFix.to;
-            console.log(TAG, "TEST HOOK: claim_and_finish file_size adjusted");
-            args = [input, Object.assign({}, init, { body: JSON.stringify(o) })];
+        } else if (u.pathname.endsWith(CLAIM_SUFFIX) && method === "POST" && hasStr
+                   && (sizeFix || uploadFixes.size)) {
+          const claim = /\/file_([0-9a-fA-F]{32})\/claim_and_finish$/.exec(u.pathname);
+          const hex = claim ? claim[1].toLowerCase() : null;
+          const fix = hex ? uploadFixes.get(hex) : null;
+          const from = fix ? fix.from : (sizeFix ? sizeFix.from : null);
+          const to = fix ? fix.to : (sizeFix ? sizeFix.to : null);
+          if (from !== null) {
+            const o = JSON.parse(init.body);
+            if (o && o.file_size === from) {
+              o.file_size = to;
+              if (fix && typeof o.file_name === "string") fix.name = o.file_name;
+              console.log(TAG, "claim_and_finish file_size adjusted " + from + " -> " + to);
+              args = [input, Object.assign({}, init, { body: JSON.stringify(o) })];
+            }
           }
         }
       }
@@ -1100,8 +1280,33 @@
 
     const p = origFetch.apply(this, args);
     if (debugRead) observeRead(p, debugUrl);
+    if (u && method === "POST" && UPLOAD_META_RE.test(u.pathname)) observeUploadCall(p, u.pathname);
     return finishResponse(p, null, isConv);
   };
+
+  // The image upload flow is POST /backend-api/files -> PUT -> POST
+  // /backend-api/files/process_upload_stream, and it reports a failure only as the
+  // page's "Unknown error occurred" banner. Log what those two answer, so a failure
+  // names its cause. Status and length always; the body only when the call failed.
+  const UPLOAD_META_RE = /^\/backend-api\/files(\/process_upload_stream)?$/;
+
+  function observeUploadCall(p, path) {
+    p.then((r) => {
+      try {
+        const ct = r.headers.get("content-type") || "";
+        const clone = r.clone();
+        clone.text().then((t) => {
+          const detail = r.status >= 400 ? " body: " + t.slice(0, 300) : "";
+          note("DEBUG upload " + path + " " + r.status + " " + ct + " " + t.length
+            + " chars" + detail);
+        }).catch(() => {});
+      } catch (e) { /* ignore */ }
+      return r;
+    }).catch((e) => {
+      note("DEBUG upload " + path + " failed before a response: " + (e && e.message));
+    });
+    return p;
+  }
 
   function observeRead(p, debugUrl) {
     p.then((r) => {
@@ -1137,26 +1342,11 @@
           blockReason(new Error("the chat request went out over XHR, which this spike does not mask"));
           return;
         }
-        const isUpload = g.method === "PUT" && u.host.endsWith(UPLOAD_HOST_SUFFIX)
-          && body instanceof Blob && /^text\//.test(body.type);
-        if (isUpload) {
-          // Still the v4.2 test hook only: in "service" mode an uploaded text file
-          // is NOT masked yet (see the README section, "Not done yet").
-          if (MODE === "test") {
-            body.text().then((t) => {
-              if (t.includes(TRIGGER)) {
-                const nb = new Blob([t.split(TRIGGER).join(REPLACEMENT)], { type: body.type });
-                sizeFix = { from: body.size, to: nb.size };
-                uploadTokens.set(REPLACEMENT, TRIGGER);
-                console.log(TAG, "TEST HOOK: upload content replaced, size " + body.size + " -> " + nb.size);
-                xs.call(self, nb);
-              } else {
-                xs.apply(self, args);
-              }
-            }).catch(() => xs.apply(self, args));
-            return;
-          }
-          note("WARNING: a text file is being uploaded and is NOT masked (service mode does not cover uploads yet)");
+        const upId = g.method === "PUT" && u.host.endsWith(UPLOAD_HOST_SUFFIX) && body instanceof Blob
+          ? uploadIdOf(u) : null;
+        if (upId) {
+          handleUploadXhr(self, args, body, upId);
+          return;
         }
       }
     } catch (e) { /* ignore */ }
@@ -1185,6 +1375,11 @@
       createSseRestorer,
       maskConversation,
       maskWithService,
+      maskUploadBlob,
+      setFileTransport,
+      recordUploadFix,
+      fixAttachmentSizes,
+      uploads: () => Object.fromEntries(uploadFixes),
       collectParts,
       setTransport,
       setMapTransport,
