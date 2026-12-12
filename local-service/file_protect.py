@@ -106,11 +106,15 @@ MAX_SEAL_PASSES = 4
 
 KIND_TEXT = "text"
 KIND_XLSX = "xlsx"
+KIND_CSV = "csv"
 KIND_PDF_TEXT = "pdf_text"
 KIND_PDF_OCR = "pdf_ocr"
 KIND_IMAGE = "image"
 
-_TEXT_MIMES = ("application/json", "application/xml", "application/x-yaml", "application/csv")
+_TEXT_MIMES = ("application/json", "application/xml", "application/x-yaml")
+# Windows often labels a .csv as application/vnd.ms-excel; the bytes must still be text
+_CSV_MIMES = ("text/csv", "application/csv", "text/tab-separated-values",
+              "application/vnd.ms-excel")
 
 # One vault for the life of the process: the OCR engine numbers tokens per type
 # ([[PERSON_1]], [[PERSON_2]]), and a fresh vault per upload would hand out
@@ -146,6 +150,8 @@ def kind_of(mime: str, raw: bytes) -> str:
         return "image:" + (m or "unsupported image")
     if b"\x00" in raw[:8192]:
         return "binary"
+    if m in _CSV_MIMES and _looks_like_text(raw):
+        return KIND_CSV                 # read column by column, so a bare CVV or date is caught
     if m.startswith("text/") or m in _TEXT_MIMES:
         return KIND_TEXT
     if m in ("", "application/octet-stream", "binary/octet-stream", "application/unknown"):
@@ -501,28 +507,44 @@ def _protect_text(raw: bytes):
     return safe.encode("utf-8"), mapping, count, ["encoding: " + encoding]
 
 
-# ---------------------------------------------------------------- xlsx
-def _protect_xlsx(raw: bytes):
+# ---------------------------------------------------------------- xlsx and csv
+def _protect_table(raw: bytes, ext: str = ".xlsx"):
+    """A spreadsheet or a CSV, column by column: the header says what a column holds
+    (so a bare CVV, expiry or date of birth is caught), every cell is also read as text,
+    and the policy decides what happens to each value."""
     from file_masker import TokenVault, _make_mask_fn, _verify_output, process_file
 
     vault = TokenVault(_policy())
     stats = Counter()
     with tempfile.TemporaryDirectory() as work:
-        src = os.path.join(work, "in.xlsx")
-        dst = os.path.join(work, "out.xlsx")
+        src = os.path.join(work, "in" + ext)
+        dst = os.path.join(work, "out" + ext)
         with open(src, "wb") as f:
             f.write(raw)
         try:
             process_file(src, dst, _make_mask_fn(vault, stats), stats, 1, {})
-            _verify_output(dst, vault.mapping)
+            # the leak check covers what was removed for good as well as what got a token;
+            # a 3-digit CVV and a short expiry would match unrelated cells, so they are left out
+            check = {k: v for k, v in vault.check_map().items()
+                     if not (k.startswith("[[CARD_CVV_") or k.startswith("[[CARD_EXPIRY_"))}
+            _verify_output(dst, check)
         except Blocked:
             raise
         except Exception as exc:
-            raise Blocked("the spreadsheet could not be protected (%s)" % type(exc).__name__)
+            raise Blocked("the %s could not be protected (%s)"
+                          % ("spreadsheet" if ext == ".xlsx" else "table", type(exc).__name__))
         with open(dst, "rb") as f:
             out = f.read()
-    return out, dict(vault.mapping), sum(stats.values()), \
-        ["sheet names replaced with Sheet_1..N, images and metadata dropped"]
+    if ext == ".xlsx":
+        notes = ["sheet names replaced with Sheet_1..N, images and metadata dropped"]
+    else:
+        out = out.decode("utf-8-sig").encode("utf-8")      # no byte-order mark in what the AI gets
+        notes = ["columns recognised by their header, every cell checked"]
+    return out, dict(vault.mapping), sum(stats.values()), notes
+
+
+def _protect_xlsx(raw: bytes):
+    return _protect_table(raw, ".xlsx")
 
 
 # ---------------------------------------------------------------- pdf pictures
@@ -1022,6 +1044,14 @@ def protect_file_bytes(raw: bytes, mime: str = "", mode: str = "token", filename
     elif kind == KIND_XLSX:
         out, mapping, count, notes = _protect_xlsx(raw)
         out_mime = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+
+    elif kind == KIND_CSV:
+        if len(raw) > MAX_TEXT_BYTES:
+            raise Blocked("this table is %d bytes and the limit for text uploads is %d bytes"
+                          % (len(raw), MAX_TEXT_BYTES))
+        tab = raw[:4096].count(b"\t") > raw[:4096].count(b",")
+        out, mapping, count, notes = _protect_table(raw, ".tsv" if tab else ".csv")
+        out_mime = "text/tab-separated-values" if tab else "text/csv"
 
     elif kind == KIND_PDF_TEXT:
         pages_text, pages, needs_ocr = _pdf_pages_text(raw)

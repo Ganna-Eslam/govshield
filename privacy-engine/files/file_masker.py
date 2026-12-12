@@ -26,7 +26,7 @@ TOKEN_RE = re.compile(r"\[\[[A-Z][A-Z_]*_[0-9A-F]{1,64}\]\]")
 NULLISH = {"", "-", "--", "n/a", "na", "null", "none", "nan", "لا يوجد", "لايوجد"}
 _OCR_EXTS = {".png", ".jpg", ".jpeg", ".bmp", ".tif", ".tiff", ".pdf"}
 VALID_TYPES = {"PERSON", "NID", "PHONE", "EMAIL", "CARD", "IBAN",
-               "ADDRESS", "PASSWORD", "SKIP"}
+               "ADDRESS", "PASSWORD", "CARD_CVV", "CARD_EXPIRY", "DOB", "SKIP"}
 
 
 # ---------------------------------------------------------------- headers
@@ -45,6 +45,16 @@ _RULES_RAW = [
     ("EMAIL", ["email", "e mail", "mail", "ايميل", "بريد"]),
     ("NID", ["nid", "ssn", "national id", "nationalid", "national number", "id number",
              "id card", "رقم قومي", "قومي", "بطاقة", "هوية"]),
+    # card CVV, card expiry and date of birth come BEFORE "card": a header like "card expiry"
+    # or "card cvv" must not fall into the plain card rule.
+    ("CARD_CVV", ["cvv", "cvv2", "cvc", "cvc2", "security code", "card code",
+                  "\u0643\u0648\u062f \u0627\u0644\u0627\u0645\u0627\u0646", "\u0631\u0645\u0632 \u0627\u0644\u0627\u0645\u0627\u0646",
+                  "\u0631\u0645\u0632 \u0627\u0644\u062a\u062d\u0642\u0642"]),
+    ("CARD_EXPIRY", ["expiry", "expiration", "expires", "exp date", "valid thru", "valid through",
+                     "\u062a\u0627\u0631\u064a\u062e \u0627\u0644\u0627\u0646\u062a\u0647\u0627\u0621",
+                     "\u062a\u0627\u0631\u064a\u062e \u0627\u0646\u062a\u0647\u0627\u0621", "\u0627\u0646\u062a\u0647\u0627\u0621"]),
+    ("DOB", ["dob", "date of birth", "birth date", "birthdate", "birthday",
+             "\u062a\u0627\u0631\u064a\u062e \u0627\u0644\u0645\u064a\u0644\u0627\u062f", "\u0645\u064a\u0644\u0627\u062f", "\u0645\u0648\u0627\u0644\u064a\u062f"]),
     ("CARD", ["card", "credit", "visa", "mastercard", "كارت", "فيزا", "ائتمان"]),
     ("IBAN", ["iban", "bank account", "account number", "acct", "حساب بنكي", "رقم حساب"]),
     ("PHONE", ["phone", "mobile", "tel", "telephone", "cell", "whatsapp", "تليفون",
@@ -216,7 +226,11 @@ def mask_free_text(text, vault, where="cell"):
 
 def _make_mask_fn(vault, stats):
     def fn(sheet, header, col_type, value):
-        text = _to_text(value)
+        import datetime as _dt
+        if col_type in ("DOB", "CARD_EXPIRY") and isinstance(value, _dt.date):
+            text = value.strftime("%d/%m/%Y")      # a real date cell is masked too, not skipped
+        else:
+            text = _to_text(value)
         if text is None or text.strip().lower() in NULLISH or col_type == "SKIP":
             return value
         where = f"{sheet}/{header}" if header else f"{sheet}"
