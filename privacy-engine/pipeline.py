@@ -67,6 +67,7 @@ def restore_report(text: str, session_id: str):
 
 
 MAX_CLEANUP_PASSES = 3
+NO_SUBSTRING_CHECK = frozenset({"CARD_CVV", "CARD_EXPIRY"})  # short: would false-match elsewhere
 # weak NER hits that are not people (e.g. the start of the word WhatsApp written with a leading waw)
 KNOWN_FALSE_POSITIVES = frozenset({"\u0648\u0648\u0627", "\u0648\u0627", "\u0648\u0627\u062a\u0633", "\u0648\u0627\u062a\u0633\u0627\u0628", "\u0648\u0648\u0627\u062a\u0633\u0627\u0628"})
 
@@ -118,6 +119,8 @@ def protect_verbose(text, session_id=None, policy=None, extra_detectors=(), adju
 
         vmap = dict(res.mapping)
         for i, (t, v) in enumerate(res.removed):      # القيم اللي اتشالت نهائياً: لازم متفضلش في الناتج
+            if t in NO_SUBSTRING_CHECK:
+                continue
             vmap[f"[[{t}_{i:08X}]]"] = v
         ok, reason = validate(res.check_text, vmap)
         safe, chk, covered = res.safe_text, res.check_text, 0

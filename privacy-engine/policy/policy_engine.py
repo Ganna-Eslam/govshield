@@ -31,6 +31,9 @@ class PolicyError(ValueError):
 DEFAULT_ACTIONS = {
     "SECRET": Action.BLOCK,
     "CARD": Action.REDACT,
+    "CARD_CVV": Action.REDACT,
+    "CARD_EXPIRY": Action.REDACT,
+    "DOB": Action.TOKEN,
     "IBAN": Action.TOKEN,
     "NID": Action.TOKEN,
     "PASSPORT": Action.TOKEN,
@@ -53,7 +56,7 @@ DEFAULT_ACTIONS = {
     "LICENSE_NO": Action.TOKEN,
 }
 FALLBACK = Action.TOKEN            # نوع مش معروف = Fail-Closed
-NEVER_KEEP = frozenset({"SECRET", "CARD", "IBAN", "NID", "PASSPORT", "TAX_ID",
+NEVER_KEEP = frozenset({"SECRET", "CARD", "CARD_CVV", "CARD_EXPIRY", "IBAN", "NID", "PASSPORT", "TAX_ID",
                         "SOCIAL_INS", "HEALTH_INS", "MRN", "LICENSE_NO"})
 SECRET_ALLOWED = frozenset({Action.BLOCK, Action.REDACT})
 _TYPE_RE = re.compile(r"^[A-Z][A-Z_]*$")
