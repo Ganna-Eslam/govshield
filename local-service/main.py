@@ -3,6 +3,7 @@ import secrets
 import sys
 import threading
 import time
+from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Header, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
@@ -38,7 +39,26 @@ SESSIONS: dict[str, dict] = {}
 ALLOWED_ORIGINS = [o.strip() for o in os.environ.get(
     "GOVSHIELD_ALLOWED_ORIGINS", "https://chatgpt.com").split(",") if o.strip()]
 
-app = FastAPI(title="GOVSHIELD Local Service")
+def _warm_up():
+    """Load the detection models at startup, so the first real request is not slow.
+    A request slower than the extension timeout is blocked (fail-closed)."""
+    try:
+        r = pipeline.protect("warm up: Ahmed Hassan, 01012345678 \u0623\u062d\u0645\u062f \u062d\u0633\u0646",
+                             policy=SERVICE_POLICY)
+        if r.get("session_id"):
+            pipeline.close_session(r["session_id"])
+        print("GOVSHIELD models ready")
+    except Exception as exc:  # the service still starts; requests fail closed
+        print("GOVSHIELD warm-up failed:", type(exc).__name__)
+
+
+@asynccontextmanager
+async def lifespan(_app):
+    _warm_up()
+    yield
+
+
+app = FastAPI(title="GOVSHIELD Local Service", lifespan=lifespan)
 
 app.add_middleware(
     CORSMiddleware,
