@@ -12,33 +12,32 @@ Three parts:
 | Local service | a small FastAPI server on `127.0.0.1:8000` that the browser talks to | `local-service/` |
 | Browser extension | masks a chat message and its uploads before they leave the page, and restores the reply | `browser-extension/spike/` |
 
-What is protected and against whom: `docs/THREAT_MODEL.md` (still a stub, to be written). What each file type gets:
-`docs/SUPPORTED_FORMATS.md`. What is in scope for this phase: `docs/SCOPE.md`.
+What is protected and against whom: `docs/THREAT_MODEL.md`. What is in scope for this phase:
+`docs/SCOPE.md`. What each file type gets in the Streamlit app tab: `docs/SUPPORTED_FORMATS.md`
+(the extension's upload path follows the table below, which differs for a plain password: the
+app tab refuses the file, the extension removes the password and sends the rest).
 
 ## Status
 
-`main` has the typed-message path on ChatGPT: a message is masked before it leaves the page and
-the reply comes back restored. This branch (`file-support`) adds uploads on top of the same
-policy engine and the session API: `.txt`, `.csv`, `.xlsx`, a PDF with a text layer, pictures,
-and scanned PDFs through OCR.
+`main` has the ChatGPT path: a typed message is masked before it leaves the page and the reply
+comes back restored, and uploads (`.txt`, `.csv`, `.xlsx`, a PDF with a text layer, pictures,
+scanned PDFs through OCR) follow the same policy through the session API.
 
-Verified in Chrome against the real service on Windows, with a test account and fake data
-(typed text on `main`; the typed-text check was repeated after the policy changes):
+Verified in Chrome against the real service on Windows, with a test account and fake data:
 
-- a typed message is masked before it leaves, and the reply comes back with the original
-  values restored;
-- the request payload that leaves the browser holds tokens only.
+- a typed message is masked before it leaves, the request payload holds tokens only, and the
+  reply comes back with the original values restored;
+- an uploaded `.txt`, `.csv` and `.xlsx`: name, phone, email, national ID and date of birth
+  come back in the reply; card number, CVV and expiry stay hidden and are never put back; a
+  plain password is removed and the file still goes through (in the CSV and XLSX the CVV,
+  expiry and date of birth are columns of their own, found by their header);
+- an uploaded PNG picture and a scanned PDF: name, phone and national ID come back; card
+  number, CVV and expiry are covered with black boxes and do not come back.
 
-Verified earlier on a previous build of this branch, before it was moved onto the session API.
-It needs one more live run on this build:
+Built and covered by tests, not yet run from a browser:
 
-- an uploaded `.txt`, `.csv`, `.xlsx`, and a PDF with a text layer, including the pictures
-  inside that PDF, masked in the browser, uploaded, and a reply that quotes the file restored.
-
-Built and covered by tests, never yet run from a browser:
-
-- a standalone picture upload, end to end;
-- a scan-only PDF, the OCR path.
+- a PDF with a text layer, and the pictures inside it;
+- a JPEG picture (padded to the original byte length, like PNG).
 
 Not covered by anything yet:
 
@@ -49,15 +48,21 @@ Not covered by anything yet:
 
 ## What happens to each value
 
-| Value | Typed text | Uploaded file |
-| --- | --- | --- |
-| phone, national ID, name, email, address, IBAN, passport, date of birth, URL, IP | token, put back in the reply | token, put back in the reply |
-| card number, card CVV, card expiry | removed (`[[REDACTED_...]]`), never stored, never put back | removed, never stored, never put back |
-| password, API key, token | removed (`[[SECRET_REMOVED]]`), the message is sent without it | the upload is refused |
-| private key, AWS key | the whole message is refused | the upload is refused |
+| Value | Typed text | Text, CSV, XLSX, text PDF | Picture, scanned PDF (OCR) |
+| --- | --- | --- | --- |
+| phone, national ID, name, email, address, IBAN, passport, URL, IP | token, put back in the reply | token, put back in the reply | token on a white box, put back in the reply (a value the OCR is not sure of becomes a black box) |
+| date of birth | token, put back | token, put back | black box, not put back |
+| card number, card CVV, card expiry | removed (`[[REDACTED_...]]`), never stored, never put back | removed, never stored, never put back | black box, never stored, never put back |
+| password, API key, token | removed (`[[SECRET_REMOVED]]`), the message is sent without it | removed, the file is sent without it | black box |
+| private key, AWS key | the whole message is refused | the file is refused | black box |
 
-If the engine cannot be sure, it refuses instead of sending (fail-closed). Pictures go through
-the OCR engine's own rules, which have not been aligned with this table yet.
+In a table (CSV, XLSX) a column is recognised by its header (name, phone, email, card, expiry,
+CVV, date of birth, password, ...) and every cell is also read as text, so a bare CVV or date in
+its own column is caught. A value in a column whose header is not recognised is only caught if
+the text itself gives it away.
+
+If the engine cannot be sure, it refuses instead of sending (fail-closed). OCR is best effort:
+a value the OCR misreads and does not flag can stay visible in a picture.
 
 ## What you need
 
@@ -83,16 +88,22 @@ py -m pip install -r requirements.txt
 That covers the engine, the service and the tests, including `Pillow` and `PyMuPDF` for
 pictures and PDFs.
 
-Optional, and worth it if you will test Arabic or English names: the NER models. They are a
-large download and they make every upload slower.
+Name detection (NER) is on by default. It uses two models, pinned to exact commits in
+`privacy-engine/models.lock.json`, and it runs offline: nothing is fetched from the Hugging Face
+Hub while the service runs. Install the libraries, then download the pinned models once (this
+is the only step that needs the internet):
 
 ```
 py -m pip install torch --index-url https://download.pytorch.org/whl/cpu
 py -m pip install -r requirements-ner.txt
+py scripts\model_tools.py download
+py scripts\model_tools.py check
 ```
 
-If you skip them, turn them off explicitly so the engine does not try to download anything:
-see step 4.
+`check` works offline and prints `ok` for each model. If a pinned model is missing from the
+local cache the engine does not fall back to anything: it fails closed and refuses messages
+until the models are there, or until you turn NER off explicitly (step 4). Without NER, names
+are found only from the built-in name lists.
 
 ## 3. Tesseract
 
@@ -130,7 +141,7 @@ Only if your tessdata folder is not the Tesseract install folder:
 $env:GOVSHIELD_TESSDATA = "$env:USERPROFILE\tessdata"
 ```
 
-If you skipped the NER models in step 2:
+To run without the NER models (names then rely on the name lists only):
 
 ```
 $env:GOVSHIELD_NER_MODEL = "none"
@@ -221,8 +232,8 @@ The two numbers are the size before and after masking. For a picture they must b
 because the image upload declares its size before the bytes are sent.
 
 Files that should be refused, with a plain reason rather than a stack trace: zip, docx, GIF,
-password-protected or old-format Excel, an animated WebP, and anything whose bytes match
-nothing the engine knows.
+password-protected or old-format Excel, an animated WebP, a file with a private key or a cloud
+key, and anything whose bytes match nothing the engine knows.
 
 ## 10. Run the tests
 
@@ -235,9 +246,10 @@ cd D:\govshield
 py -m pytest tests/test_service_file_endpoint.py -q
 ```
 
-The whole suite is `py -m pytest tests -q` (388 passed on this branch). (Or run them in a fresh
-PowerShell window, which has no token set.) Then open `browser-extension\spike\selftest.html` in Chrome (double-click it, it
-runs from `file://`, no server) and expect **PASS - 50 of 50 cases passed**.
+The whole suite is `py -m pytest tests -q` (406 passed on `main`). (Or run them in a fresh
+PowerShell window, which has no token set.) Then open `browser-extension\spike\selftest.html` in
+Chrome (double-click it, it runs from `file://`, no server): every case it lists must pass.
+The number of cases changes as cases are added, so do not compare it with an old count.
 
 ## Known limits
 
@@ -251,8 +263,10 @@ runs from `file://`, no server) and expect **PASS - 50 of 50 cases passed**.
   the safe direction, but it is not a restore.
 - The masking engine and the map are in memory in the service process. Restarting the
   service invalidates the tokens it minted.
-- Pictures arrive from the page already re-encoded as WebP, and go back as WebP of exactly
-  the same byte length. An animated WebP is refused.
+- A picture goes back in the format it arrived in (WebP, PNG or JPEG) and with exactly the same
+  byte length, because the upload declares its size before the bytes are sent: a WebP is
+  padded with a JUNK chunk, a PNG with a private chunk, a JPEG with comment segments. An
+  animated WebP is refused, and so is a masked picture that came out larger than the original.
 
 ## Troubleshooting
 
