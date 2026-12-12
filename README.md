@@ -27,15 +27,15 @@ Verified in Chrome against the real service on Windows, with a test account and 
 
 - a typed message is masked before it leaves, the request payload holds tokens only, and the
   reply comes back with the original values restored;
-- an uploaded `.txt` and `.csv`: name, phone, email, national ID and date of birth come back in
-  the reply; card number, CVV and expiry stay hidden and are never put back; a plain password
-  is removed and the file still goes through;
+- an uploaded `.txt`, `.csv` and `.xlsx`: name, phone, email, national ID and date of birth
+  come back in the reply; card number, CVV and expiry stay hidden and are never put back; a
+  plain password is removed and the file still goes through (in the CSV and XLSX the CVV,
+  expiry and date of birth are columns of their own, found by their header);
 - an uploaded PNG picture and a scanned PDF: name, phone and national ID come back; card
   number, CVV and expiry are covered with black boxes and do not come back.
 
 Built and covered by tests, not yet run from a browser:
 
-- `.xlsx` (the same engine as `.csv`, run column by column);
 - a PDF with a text layer, and the pictures inside it;
 - a JPEG picture (padded to the original byte length, like PNG).
 
