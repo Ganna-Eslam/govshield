@@ -66,6 +66,22 @@ def restore_report(text: str, session_id: str):
     return v.restore(text), known, unknown
 
 
+MAX_CLEANUP_PASSES = 3
+# weak NER hits that are not people (e.g. the start of the word WhatsApp written with a leading waw)
+KNOWN_FALSE_POSITIVES = frozenset({"\u0648\u0648\u0627", "\u0648\u0627", "\u0648\u0627\u062a\u0633", "\u0648\u0627\u062a\u0633\u0627\u0628", "\u0648\u0648\u0627\u062a\u0633\u0627\u0628"})
+
+
+def _cover(text, value, marker):
+    """Replace value by marker, but never inside an existing token."""
+    out, last = [], 0
+    for m in TOKEN_RE.finditer(text):
+        out.append(text[last:m.start()].replace(value, marker))
+        out.append(m.group(0))
+        last = m.end()
+    out.append(text[last:].replace(value, marker))
+    return "".join(out)
+
+
 def protect_verbose(text, session_id=None, policy=None, extra_detectors=(), adjust=None):
     """نفس protect بس بترجّع الخطوات والـdetections (فيها قيم: للعرض المحلي فقط، متتبعتش بره)."""
     steps, dets, created = [], [], None
@@ -104,11 +120,29 @@ def protect_verbose(text, session_id=None, policy=None, extra_detectors=(), adju
         for i, (t, v) in enumerate(res.removed):      # القيم اللي اتشالت نهائياً: لازم متفضلش في الناتج
             vmap[f"[[{t}_{i:08X}]]"] = v
         ok, reason = validate(res.check_text, vmap)
+        safe, chk, covered = res.safe_text, res.check_text, 0
+        for _ in range(MAX_CLEANUP_PASSES):
+            if ok or reason != "sensitive pattern still present":
+                break
+            left = [d for d in detect(chk) if d.value.strip() not in KNOWN_FALSE_POSITIVES]
+            if not left:                      # every leftover is a known false positive
+                ok, reason = True, "ok"
+                break
+            before = safe
+            for d in sorted(left, key=lambda x: len(x.value), reverse=True):
+                marker = f"[[REDACTED_{d.type}]]"
+                safe = _cover(safe, d.value, marker)
+                chk = _cover(chk, d.value, marker)
+                covered += 1
+            if safe == before:                # nothing changed: cannot clean it, keep blocking
+                break
+            ok, reason = validate(chk, vmap)
         if not ok:
             steps.append(("4. Validate", False, reason))
             return blocked(reason)                       # Fail-closed
-        steps.append(("4. Validate", True, "Nothing sensitive left in the output"))
-        return {"status": "protected", "safe_text": res.safe_text, "count": res.count,
+        note = f" ({covered} leftover item(s) covered)" if covered else ""
+        steps.append(("4. Validate", True, "Nothing sensitive left in the output" + note))
+        return {"status": "protected", "safe_text": safe, "count": res.count + covered,
                 "session_id": session_id, "decisions": res.log.to_dicts(),
                 "mapping": res.mapping, "steps": steps, "dets": dets}
     except Exception as e:
