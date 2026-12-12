@@ -9,7 +9,7 @@ node_modules/
 
 # Local data and secrets
 *.db
-vault/
+/vault/
 samples/
 *.key
 *.map.enc

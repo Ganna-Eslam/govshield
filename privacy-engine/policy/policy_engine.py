@@ -31,6 +31,9 @@ class PolicyError(ValueError):
 DEFAULT_ACTIONS = {
     "SECRET": Action.BLOCK,
     "CARD": Action.REDACT,
+    "CARD_CVV": Action.REDACT,
+    "CARD_EXPIRY": Action.REDACT,
+    "DOB": Action.TOKEN,
     "IBAN": Action.TOKEN,
     "NID": Action.TOKEN,
     "PASSPORT": Action.TOKEN,
@@ -53,11 +56,13 @@ DEFAULT_ACTIONS = {
     "LICENSE_NO": Action.TOKEN,
 }
 FALLBACK = Action.TOKEN            # نوع مش معروف = Fail-Closed
-NEVER_KEEP = frozenset({"SECRET", "CARD", "IBAN", "NID", "PASSPORT", "TAX_ID",
+NEVER_KEEP = frozenset({"SECRET", "CARD", "CARD_CVV", "CARD_EXPIRY", "IBAN", "NID", "PASSPORT", "TAX_ID",
                         "SOCIAL_INS", "HEALTH_INS", "MRN", "LICENSE_NO"})
 SECRET_ALLOWED = frozenset({Action.BLOCK, Action.REDACT})
 _TYPE_RE = re.compile(r"^[A-Z][A-Z_]*$")
-_TOP_KEYS = {"types", "allow_values"}
+_TOP_KEYS = {"types", "allow_values", "hard_block"}
+# private keys and cloud keys: the whole message is BLOCKED even when SECRET is REDACT
+HARD_BLOCK_RE = re.compile(r"PRIVATE KEY|\b(?:AKIA|ASIA)[0-9A-Z]{16}\b")
 
 
 def _to_action(x, where: str) -> Action:
@@ -91,7 +96,9 @@ class DecisionLog:
 
 
 class Policy:
-    def __init__(self, types: dict | None = None, allow_values: dict | None = None):
+    def __init__(self, types: dict | None = None, allow_values: dict | None = None,
+                 hard_block: bool = False):
+        self._hard_block = bool(hard_block)
         self._actions: dict[str, Action] = dict(DEFAULT_ACTIONS)
         self._allow: dict[str, set[str]] = {}
 
@@ -131,9 +138,11 @@ class Policy:
         extra = set(data) - _TOP_KEYS
         if extra:
             raise PolicyError(f"unknown keys: {sorted(extra)}")
-        return cls(data.get("types"), data.get("allow_values"))
+        return cls(data.get("types"), data.get("allow_values"), bool(data.get("hard_block", False)))
 
     def action_for(self, vtype: str, value: str):
+        if self._hard_block and vtype == "SECRET" and value and HARD_BLOCK_RE.search(value):
+            return Action.BLOCK, "hard_block"
         if value is not None and canonical(vtype, value) in self._allow.get(vtype, ()):
             return Action.KEEP, "allow_value"
         if vtype in self._actions:

@@ -27,9 +27,12 @@ def apply_policy(text: str, detections, policy: Policy, vault) -> Outcome:
     decisions = policy.decide(detections, log)
 
     # أي BLOCK = نوقف قبل ما نخزن أي حاجة في الـVault
-    for d, act in decisions:
+    for i, (d, act) in enumerate(decisions):
         if act is Action.BLOCK:
-            reason = "secret detected" if d.type == "SECRET" else f"{d.type} blocked by policy"
+            if log.entries[i].rule == "hard_block":
+                reason = "private key or cloud key detected"
+            else:
+                reason = "secret detected" if d.type == "SECRET" else f"{d.type} blocked by policy"
             return Outcome("blocked", reason=reason, log=log)
 
     out = chk = text

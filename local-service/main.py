@@ -1,6 +1,9 @@
-import os
+﻿import os
 import secrets
 import sys
+import threading
+import time
+from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Header, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
@@ -8,14 +11,26 @@ from pydantic import BaseModel, Field
 
 BASE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(BASE, "privacy-engine"))
-from pipeline import protect, restore  # noqa: E402
+import pipeline  # noqa: E402
+
+# Extension policy: a plain secret (password, token) is REMOVED and the message continues;
+# private keys and cloud keys BLOCK the whole message. GOVSHIELD_POLICY (if set) overrides.
+SERVICE_POLICY = (pipeline.get_policy() if os.environ.get("GOVSHIELD_POLICY") else
+                  pipeline.Policy.from_json({"types": {"SECRET": "REDACT"}, "hard_block": True}))
 
 # Token للتحقق بين الـExtension والـService
 TOKEN = os.environ.get("GOVSHIELD_TOKEN") or secrets.token_urlsafe(24)
 if not os.environ.get("GOVSHIELD_TOKEN"):
     print("GOVSHIELD token:", TOKEN)
 
-# الـMapping بيتخزن في الذاكرة بس ومبيرجعش للـExtension أبدًا
+# مدة الجلسة الخاملة (ثواني) وأقصى عدد جلسات متزامنة. بعدها الجلسة بتتقفل وبتتمسح من الذاكرة.
+SESSION_TTL = float(os.environ.get("GOVSHIELD_SESSION_TTL", "900"))
+MAX_SESSIONS = int(os.environ.get("GOVSHIELD_MAX_SESSIONS", "200"))
+
+_clock = time.monotonic
+_LOCK = threading.Lock()
+# client session_id -> {"pid": جلسة الـVault (AES-GCM في الذاكرة)، "last": آخر استخدام}
+# الـmapping نفسه جوه الـVault مشفّر، ومبيرجعش للـExtension أبدًا.
 SESSIONS: dict[str, dict] = {}
 
 # Who may read this service from a web page. The Chrome extension calls it from
@@ -24,12 +39,31 @@ SESSIONS: dict[str, dict] = {}
 ALLOWED_ORIGINS = [o.strip() for o in os.environ.get(
     "GOVSHIELD_ALLOWED_ORIGINS", "https://chatgpt.com").split(",") if o.strip()]
 
-app = FastAPI(title="GOVSHIELD Local Service")
+def _warm_up():
+    """Load the detection models at startup, so the first real request is not slow.
+    A request slower than the extension timeout is blocked (fail-closed)."""
+    try:
+        r = pipeline.protect("warm up: Ahmed Hassan, 01012345678 \u0623\u062d\u0645\u062f \u062d\u0633\u0646",
+                             policy=SERVICE_POLICY)
+        if r.get("session_id"):
+            pipeline.close_session(r["session_id"])
+        print("GOVSHIELD models ready")
+    except Exception as exc:  # the service still starts; requests fail closed
+        print("GOVSHIELD warm-up failed:", type(exc).__name__)
+
+
+@asynccontextmanager
+async def lifespan(_app):
+    _warm_up()
+    yield
+
+
+app = FastAPI(title="GOVSHIELD Local Service", lifespan=lifespan)
 
 app.add_middleware(
     CORSMiddleware,
     allow_origins=ALLOWED_ORIGINS,
-    allow_methods=["GET", "POST"],
+    allow_methods=["GET", "POST", "DELETE"],
     allow_headers=["content-type", "x-govshield-token"],
     max_age=600,
 )
@@ -39,7 +73,7 @@ class ProtectRequest(BaseModel):
     session_id: str = Field(min_length=1, max_length=64)
     text: str = Field(default="", max_length=20000)
     # Batch form: every text part of one chat request in a single call, sharing
-    # one mapping, so a token is never handed out twice with two meanings.
+    # one session (so one value gets one token across all the parts).
     texts: list[str] | None = Field(default=None, max_length=64)
     # The caller needs the map to put the original values back into the streamed
     # reply. Off by default: the map holds the original values.
@@ -51,36 +85,38 @@ class RestoreRequest(BaseModel):
     text: str = Field(max_length=50000)
 
 
-class Blocked(Exception):
-    def __init__(self, reason: str):
-        self.reason = reason
-
-
 def check_token(token: str | None):
     if not token or not secrets.compare_digest(token, TOKEN):
         raise HTTPException(status_code=401, detail="unauthorized")
 
 
-def _protect_all(texts: list[str]) -> tuple[list[str], dict[str, str], int]:
-    """Mask every text with one shared mapping, or raise Blocked (fail-closed)."""
-    for _ in range(4):
-        safe_texts: list[str] = []
-        mapping: dict[str, str] = {}
-        issued = 0
-        count = 0
-        for t in texts:
-            result = protect(t)
-            if result["status"] != "protected":
-                raise Blocked(result["reason"])
-            safe_texts.append(result["safe_text"])
-            mapping.update(result["mapping"])
-            issued += len(result["mapping"])
-            count += result["count"]
-        # A short token is random, so two texts can rarely draw the same one.
-        # Retry instead of returning a map where a token means two values.
-        if len(mapping) == issued:
-            return safe_texts, mapping, count
-    raise HTTPException(status_code=500, detail="token collision, retry the request")
+def _close(client_id: str):
+    entry = SESSIONS.pop(client_id, None)
+    if entry:
+        pipeline.close_session(entry["pid"])
+
+
+def _gc(now: float):
+    """بيقفل الجلسات الخاملة. بيتنادى جوه الـlock."""
+    for cid in [c for c, e in SESSIONS.items() if now - e["last"] > SESSION_TTL]:
+        _close(cid)
+
+
+def _acquire(client_id: str):
+    """(pid, created). بيرجّع جلسة الـVault بتاعة العميل، أو بيعمل واحدة جديدة."""
+    with _LOCK:
+        now = _clock()
+        _gc(now)
+        entry = SESSIONS.get(client_id)
+        if entry and pipeline.session_alive(entry["pid"]):
+            entry["last"] = now
+            return entry["pid"], False
+        _close(client_id)
+        while len(SESSIONS) >= MAX_SESSIONS:                 # الأقدم استخدامًا يتشال
+            _close(min(SESSIONS, key=lambda c: SESSIONS[c]["last"]))
+        pid = pipeline.new_session(ttl_seconds=SESSION_TTL)
+        SESSIONS[client_id] = {"pid": pid, "last": now}
+        return pid, True
 
 
 @app.get("/api/v1/health")
@@ -94,12 +130,24 @@ def protect_text(req: ProtectRequest, x_govshield_token: str | None = Header(def
     texts = req.texts if req.texts is not None else [req.text]
     if not texts:
         raise HTTPException(status_code=400, detail="text or texts is required")
-    try:
-        safe_texts, mapping, count = _protect_all(texts)
-    except Blocked as exc:
-        return {"status": "blocked", "outbound_allowed": False, "reason": exc.reason}
 
-    SESSIONS.setdefault(req.session_id, {}).update(mapping)
+    pid, created = _acquire(req.session_id)
+    safe_texts: list[str] = []
+    mapping: dict[str, str] = {}
+    count = 0
+    for t in texts:
+        result = pipeline.protect(t, session_id=pid, policy=SERVICE_POLICY,
+                                 return_mapping=req.include_mapping)
+        if result["status"] != "protected":                  # Fail-closed: لو جزء واحد اتمنع، كله يتمنع
+            if created:                                      # مفيش حاجة اتبعتت: منسيبش جلسة فاضية
+                with _LOCK:
+                    _close(req.session_id)
+            return {"status": "blocked", "outbound_allowed": False, "reason": result["reason"]}
+        safe_texts.append(result["safe_text"])
+        count += result["count"]
+        if req.include_mapping:
+            mapping.update(result["mapping"])
+
     payload = {
         "status": "protected",
         "safe_text": safe_texts[0],
@@ -116,5 +164,24 @@ def protect_text(req: ProtectRequest, x_govshield_token: str | None = Header(def
 @app.post("/api/v1/restore/response")
 def restore_response(req: RestoreRequest, x_govshield_token: str | None = Header(default=None)):
     check_token(x_govshield_token)
-    mapping = SESSIONS.get(req.session_id, {})
-    return {"text": restore(req.text, mapping)}
+    with _LOCK:
+        _gc(_clock())
+        entry = SESSIONS.get(req.session_id)
+        if entry:
+            entry["last"] = _clock()
+    if not entry:
+        return {"text": req.text, "restored": False}        # جلسة مجهولة أو منتهية: النص زي ما هو
+    try:
+        return {"text": pipeline.restore_text(req.text, entry["pid"]), "restored": True}
+    except KeyError:
+        with _LOCK:
+            _close(req.session_id)
+        return {"text": req.text, "restored": False}
+
+
+@app.delete("/api/v1/session/{session_id}")
+def end_session(session_id: str, x_govshield_token: str | None = Header(default=None)):
+    check_token(x_govshield_token)
+    with _LOCK:
+        _close(session_id)
+    return {"status": "closed"}

@@ -20,7 +20,7 @@ import file_masker  # noqa: E402
 from detect import detect  # noqa: E402
 from egypt_detectors import landline_ok  # noqa: E402
 from mask import mask  # noqa: E402
-from pipeline.sanitizer import sanitize_text  # noqa: E402
+from text_pipeline.sanitizer import sanitize_text  # noqa: E402
 from validate import validate  # noqa: E402
 
 

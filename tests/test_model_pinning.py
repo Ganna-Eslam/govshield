@@ -1,59 +1,160 @@
-﻿"""Model pinning tests. Run: python tests/test_model_pinning.py
-The cache test needs the pinned models to be downloaded (py tools/download_models.py)."""
-import os
-import sys
+import json, os, sys, types, pathlib
+import pytest
 
-BASE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-sys.path.insert(0, os.path.join(BASE, "privacy-engine", "detection"))
+ROOT = pathlib.Path(__file__).resolve().parents[1] / "privacy-engine"
+sys.path.insert(0, str(ROOT / "detection"))
 
-import ner  # noqa: E402
-from huggingface_hub import try_to_load_from_cache  # noqa: E402
+import ner
+from ner import ModelPinError, NerRecognizer, pinned_revision
 
-
-def test_only_full_sha_accepted():
-    for bad in ["main", "refs/pr/1", "v1.0", "36e7d767", "36E7D767D339B7ED97E8861245DB2AEF8CB4AA03", "", None]:
-        try:
-            ner.check_revision(bad)
-        except ValueError:
-            continue
-        raise AssertionError(f"revision {bad!r} was accepted")
-    ner.check_revision("36e7d767d339b7ed97e8861245db2aef8cb4aa03")
-    print("only full sha accepted OK")
+SHA = "a" * 39 + "1"
+MODEL = "org/some-ner"
 
 
-def test_unpinned_model_refused():
-    try:
-        ner.resolve_revision("some-org/some-other-model")
-    except ValueError:
-        print("unpinned model refused OK")
-        return
-    raise AssertionError("an unpinned model was accepted")
+def lock(tmp_path, rev):
+    p = tmp_path / "lock.json"
+    p.write_text(json.dumps({"models": {MODEL: rev}}), encoding="utf-8")
+    return str(p)
 
 
-def test_pins_are_valid_shas():
-    for repo, spec in ner.PINNED.items():
-        ner.check_revision(spec["revision"])
-    print("pins are full shas OK")
+@pytest.mark.parametrize("bad", ["main", "master", "v1.0", "refs/pr/1", "abc123", "A" * 40,
+                                 "a" * 39, "a" * 41, "g" * 40,
+                                 "REPLACE_WITH_40_CHAR_COMMIT_SHA", "", None, 123])
+def test_branch_tag_or_malformed_revision_rejected(tmp_path, bad):
+    with pytest.raises(ModelPinError):
+        pinned_revision(MODEL, lock(tmp_path, bad))
 
 
-def test_offline_by_default():
-    assert os.environ.get("HF_HUB_OFFLINE") == "1", "HF_HUB_OFFLINE is not 1: the app could fetch from the Hub"
-    print("offline by default OK")
+def test_valid_sha_accepted(tmp_path):
+    assert pinned_revision(MODEL, lock(tmp_path, SHA)) == SHA
 
 
-def test_pinned_models_are_cached():
-    for repo, spec in ner.PINNED.items():
-        for fname in ("config.json", spec["weights"]):
-            p = try_to_load_from_cache(repo, fname, revision=spec["revision"])
-            assert isinstance(p, str), (f"{repo} @ {spec['revision'][:8]}: {fname} is not in the local cache "
-                                        "(run: py tools\\download_models.py)")
-    print("pinned models are in the local cache OK")
+def test_unpinned_model_and_missing_or_bad_lock(tmp_path):
+    with pytest.raises(ModelPinError):
+        pinned_revision("other/model", lock(tmp_path, SHA))
+    with pytest.raises(ModelPinError):
+        pinned_revision(MODEL, str(tmp_path / "nope.json"))
+    bad = tmp_path / "bad.json"; bad.write_text('{"x": 1}')
+    with pytest.raises(ModelPinError):
+        pinned_revision(MODEL, str(bad))
 
 
-if __name__ == "__main__":
-    test_only_full_sha_accepted()
-    test_unpinned_model_refused()
-    test_pins_are_valid_shas()
-    test_offline_by_default()
-    test_pinned_models_are_cached()
-    print("PASSED")
+class FakeHF:
+    """بديل لـtransformers: بيسجّل كل نداء عشان نتأكد من الـSHA والـoffline بدون تحميل موديلات حقيقية."""
+
+    def __init__(self):
+        self.calls = []            # [(kind, name, kwargs)]
+        self.config_commit = None  # الـhash اللي الـconfig "بيعرّفه" (زي _commit_hash الحقيقي)
+
+
+@pytest.fixture
+def fake_transformers(monkeypatch):
+    hf = FakeHF()
+    mod = types.ModuleType("transformers")
+
+    def loader(kind):
+        class _L:
+            @staticmethod
+            def from_pretrained(name, **kw):
+                hf.calls.append((kind, name, kw))
+                return types.SimpleNamespace(kind=kind, _commit_hash=hf.config_commit)
+        return _L
+
+    mod.AutoConfig = loader("config")
+    mod.AutoTokenizer = loader("tokenizer")
+    mod.AutoModelForTokenClassification = loader("model")
+    mod.pipeline = lambda task, **kw: (hf.calls.append(("pipeline", task, kw)) or (lambda piece: []))
+    monkeypatch.setitem(sys.modules, "transformers", mod)
+    ner._pipes.clear()
+    for k in ("HF_HUB_OFFLINE", "TRANSFORMERS_OFFLINE"):
+        monkeypatch.delenv(k, raising=False)
+    return hf
+
+
+def _by_kind(hf):
+    return {k: (n, kw) for k, n, kw in hf.calls}
+
+
+def test_loads_all_three_parts_from_exact_sha_offline_by_default(tmp_path, monkeypatch, fake_transformers):
+    monkeypatch.setenv("GOVSHIELD_MODELS_LOCK", lock(tmp_path, SHA))
+    monkeypatch.delenv("GOVSHIELD_OFFLINE", raising=False)
+    ner._get_pipe(MODEL)
+    got = _by_kind(fake_transformers)
+    assert [k for k, _, _ in fake_transformers.calls] == ["config", "tokenizer", "model", "pipeline"]
+    for kind in ("config", "tokenizer", "model"):
+        name, kw = got[kind]
+        assert name == MODEL and kw["revision"] == SHA
+        assert kw["local_files_only"] is True and kw["trust_remote_code"] is False
+    assert os.environ["HF_HUB_OFFLINE"] == "1" and os.environ["TRANSFORMERS_OFFLINE"] == "1"
+
+
+def test_pipeline_gets_loaded_parts_and_no_loading_kwargs(tmp_path, monkeypatch, fake_transformers):
+    """ده اللي كان بيكسر: local_files_only اتبعت لـpipeline() أو model_kwargs ومعاه الـhub_kwargs."""
+    monkeypatch.setenv("GOVSHIELD_MODELS_LOCK", lock(tmp_path, SHA))
+    ner._get_pipe(MODEL)
+    task, kw = _by_kind(fake_transformers)["pipeline"]
+    assert task == "ner" and kw["aggregation_strategy"] == "simple"
+    assert kw["model"].kind == "model" and kw["tokenizer"].kind == "tokenizer"
+    assert not ({"local_files_only", "model_kwargs", "revision"} & set(kw))
+
+
+def test_online_mode_only_when_explicitly_disabled(tmp_path, monkeypatch, fake_transformers):
+    monkeypatch.setenv("GOVSHIELD_MODELS_LOCK", lock(tmp_path, SHA))
+    monkeypatch.setenv("GOVSHIELD_OFFLINE", "0")
+    ner._get_pipe(MODEL)
+    got = _by_kind(fake_transformers)
+    for kind in ("config", "tokenizer", "model"):
+        assert got[kind][1]["local_files_only"] is False and got[kind][1]["revision"] == SHA
+    assert "HF_HUB_OFFLINE" not in os.environ
+
+
+def test_branch_in_lock_stops_detection_instead_of_running(tmp_path, monkeypatch, fake_transformers):
+    monkeypatch.setenv("GOVSHIELD_MODELS_LOCK", lock(tmp_path, "main"))
+    with pytest.raises(ModelPinError):
+        NerRecognizer(MODEL, "t").find("احمد علي", "احمد علي")
+    assert fake_transformers.calls == []                  # الموديل ماتحمّلش أصلاً
+
+
+def test_loaded_commit_must_match_pinned_sha(tmp_path, monkeypatch, fake_transformers):
+    monkeypatch.setenv("GOVSHIELD_MODELS_LOCK", lock(tmp_path, SHA))
+    fake_transformers.config_commit = "b" * 40            # الملفات جاية من commit تاني
+    with pytest.raises(ModelPinError):
+        ner._get_pipe(MODEL)
+    ner._pipes.clear()
+    fake_transformers.config_commit = SHA                  # مطابق: تمام
+    ner._get_pipe(MODEL)
+    ner._pipes.clear()
+    fake_transformers.config_commit = None                 # النسخة مش بتعرّف الـhash: مش سبب للرفض
+    ner._get_pipe(MODEL)
+
+
+# ---------------- فلترة نتايج الموديل ----------------
+def _recognizer_with(monkeypatch, entities):
+    monkeypatch.setattr(ner, "_get_pipe", lambda name: (lambda piece: entities))
+    return NerRecognizer("any/model", "t")
+
+
+def _ent(group, start, end, score=0.9):
+    return {"entity_group": group, "score": score, "start": start, "end": end}
+
+
+def test_arabic_model_label_PERS_is_accepted_and_english_PER_too(monkeypatch):
+    text = "زار محمد القاهرة"
+    rec = _recognizer_with(monkeypatch, [_ent("PERS", 4, 8), _ent("LOC", 9, 16)])
+    assert [d.value for d in rec.find(text, text)] == ["محمد"]
+    text2 = "John Smith lives in London"
+    rec = _recognizer_with(monkeypatch, [_ent("PER", 0, 10), _ent("LOC", 20, 26)])
+    assert [d.value for d in rec.find(text2, text2)] == ["John Smith"]
+
+
+def test_single_character_spans_are_dropped(monkeypatch):
+    text = "السيرفر على 10.0.0.1"
+    rec = _recognizer_with(monkeypatch, [_ent("PERS", 1, 2), _ent("PERS", 9, 10)])   # "س" و"ع"
+    assert rec.find(text, text) == []
+    rec = _recognizer_with(monkeypatch, [_ent("PERS", 0, 7)])                          # كلمة كاملة تفضل
+    assert len(rec.find(text, text)) == 1
+
+
+def test_none_disables_model_without_lock(monkeypatch, fake_transformers):
+    monkeypatch.setenv("GOVSHIELD_MODELS_LOCK", "/does/not/exist.json")
+    assert NerRecognizer("none", "t").find("احمد", "احمد") == []

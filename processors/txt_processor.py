@@ -3,7 +3,7 @@ from typing import Dict, Tuple
 
 from core.exceptions import EncodingError
 from core.logging_utils import get_safe_logger
-from pipeline.sanitizer import sanitize_text, verify_no_leaks
+from text_pipeline.sanitizer import sanitize_text, verify_no_leaks
 
 logger = get_safe_logger(__name__)
 

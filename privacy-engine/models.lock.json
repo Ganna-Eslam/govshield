@@ -1,0 +1,6 @@
+{
+  "models": {
+    "CAMeL-Lab/bert-base-arabic-camelbert-da-ner": "36e7d767d339b7ed97e8861245db2aef8cb4aa03",
+    "dslim/bert-base-NER": "d1a3e8f13f8c3566299d95fcfc9a8d2382a9affc"
+  }
+}

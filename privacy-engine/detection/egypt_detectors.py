@@ -298,3 +298,31 @@ class AddressRecognizer(Recognizer):
 
 EGYPT_RECOGNIZERS = [NID, LANDLINE, CAR_PLATE, TAX_ID, COMMERCIAL_REG,
                      PASSPORT_CTX, PASSPORT_SHAPE, AddressRecognizer()]
+
+# ---- card extras: CVV / expiry are removed together with the card; date of birth is a token ----
+CARD_CVV = ContextRecognizer(
+    "CARD_CVV",
+    r"(?i)(?<![A-Za-z])(?:cvv2?|cvc2?|csc|cid|security\s*code"
+    r"|\u0643\u0648\u062f\s*(?:\u0627\u0644)?[\u0623\u0627]\u0645\u0627\u0646"
+    r"|\u0631\u0645\u0632\s*(?:\u0627\u0644)?[\u0623\u0627]\u0645\u0627\u0646)"
+    r"[^\d\n]{0,12}?(?<!\d)(\d{3,4})(?!\d)",
+    pack="finance")
+
+CARD_EXPIRY = ContextRecognizer(
+    "CARD_EXPIRY",
+    r"(?i)(?<![A-Za-z])(?:exp(?:iry|iration)?(?:\s*date)?|valid\s*(?:thru|until|through)"
+    r"|\u062a\u0627\u0631\u064a\u062e\s*(?:\u0627\u0644)?[\u0625\u0627]?\u0646\u062a\u0647\u0627\u0621"
+    r"|\u064a\u0646\u062a\u0647\u064a)"
+    r"[^\d\n]{0,12}?(?<!\d)((?:0[1-9]|1[0-2])\s*[/\-]\s*(?:\d{4}|\d{2}))(?!\d)",
+    pack="finance")
+
+DOB = ContextRecognizer(
+    "DOB",
+    r"(?i)(?<![A-Za-z])(?:born(?:\s*on)?|birth\s*date|date\s*of\s*birth|d\.?o\.?b\.?"
+    r"|\u062a\u0627\u0631\u064a\u062e\s*(?:\u0627\u0644)?\u0645\u064a\u0644\u0627\u062f"
+    r"|\u0645\u0648\u0644\u0648\u062f\u0629?(?:\s*(?:\u0641\u064a|\u0628\u062a\u0627\u0631\u064a\u062e))?"
+    r"|\u0645\u064a\u0644\u0627\u062f\u064a)"
+    r"[^\d\n]{0,15}?(?<!\d)(\d{1,4}\s*[/\-.]\s*\d{1,2}\s*[/\-.]\s*\d{1,4})(?!\d)",
+    pack="core")
+
+EGYPT_RECOGNIZERS = list(EGYPT_RECOGNIZERS) + [CARD_CVV, CARD_EXPIRY, DOB]
