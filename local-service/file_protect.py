@@ -892,6 +892,50 @@ def _encode_webp(img, target: int) -> bytes:
     return _pad_webp(best, target)
 
 
+def _pad_same_length(data: bytes, ext: str, target: int) -> bytes:
+    """Pad a masked PNG or JPEG with metadata so the file is exactly `target` bytes.
+
+    The picture upload declares the size before the bytes are sent, so a masked copy
+    of a different length would fail. The padding is metadata only (a private PNG
+    chunk, or JPEG comment segments); the pixels are not touched. A copy that is
+    already longer than the original is returned unchanged and the extension refuses it.
+    """
+    import struct
+    import zlib
+
+    gap = target - len(data)
+    if gap <= 0:
+        return data
+
+    def too_small():
+        return Blocked("the masked picture is %d bytes and the original is %d, and a gap this "
+                       "small cannot be filled; mask it in the app and upload the masked copy"
+                       % (len(data), target))
+
+    if ext == ".png" and data[:8] == b"\x89PNG\r\n\x1a\n" and data[-8:-4] == b"IEND":
+        if gap < 12:
+            raise too_small()
+        payload = gap - 12
+        body = b"gsPd" + (b"\x00" * payload)
+        chunk = struct.pack(">I", payload) + body + struct.pack(">I", zlib.crc32(body) & 0xFFFFFFFF)
+        return data[:-12] + chunk + data[-12:]
+
+    if ext in (".jpg", ".jpeg") and data[:2] == b"\xff\xd8":
+        if gap < 4:
+            raise too_small()
+        segs = b""
+        left = gap
+        while left > 0:
+            seg = min(left, 65537)
+            if 0 < left - seg < 4:
+                seg = left - 4
+            segs += b"\xff\xfe" + struct.pack(">H", seg - 2) + (b"\x00" * (seg - 4))
+            left -= seg
+        return data[:2] + segs + data[2:]
+
+    return data
+
+
 def _protect_webp(raw: bytes):
     """Mask a WebP picture and hand it back as WebP.
 
@@ -972,6 +1016,11 @@ def protect_file_bytes(raw: bytes, mime: str = "", mode: str = "token", filename
         else:
             ext = _IMAGE_FORMATS.get(_image_format(raw)) or _image_ext(mime)
             out, mapping, count, notes = _protect_ocr(raw, ext)
+            if ext in (".png", ".jpg", ".jpeg"):
+                out = _pad_same_length(out, ext, len(raw))
+                if len(out) == len(raw):
+                    notes.append("same length as the original, %d bytes, so the upload keeps "
+                                 "the size it declared" % len(out))
         out_mime = _EXT_MIMES.get(ext, "image/png")
         if ext in (".tif", ".bmp"):
             notes.append("uploaded as %s; ChatGPT may not preview it" % ext)

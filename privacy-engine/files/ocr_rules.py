@@ -31,8 +31,11 @@ from egypt_detectors import landline_ok
 MIN_DIGITS = int(os.environ.get("GOVSHIELD_OCR_MIN_DIGITS", "9"))   # 0 turns R2 off
 MIN_DISTINCT_DIGITS = 3
 
-TOKENIZABLE = {"PERSON", "NID", "PHONE", "LANDLINE", "EMAIL", "CARD", "IBAN", "ADDRESS"}
-NEVER_TOKEN = {"SECRET", "PASSWORD"}   # never reversible
+TOKENIZABLE = {"PERSON", "NID", "PHONE", "LANDLINE", "EMAIL", "IBAN", "ADDRESS"}
+# Never reversible: a card, its CVV and its expiry are covered with a black box and kept nowhere,
+# the same as in text and in files (the policy table). Without this a card that passes the
+# Luhn check got a token and came back in the reply.
+NEVER_TOKEN = {"SECRET", "PASSWORD", "CARD", "CARD_CVV", "CARD_EXPIRY"}
 
 _AR_DIGITS = str.maketrans("٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹", "01234567890123456789")
 _GOV = {"01", "02", "03", "04", "11", "12", "13", "14", "15", "16", "17", "18", "19", "21", "22",
