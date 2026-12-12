@@ -64,10 +64,14 @@ def test_user_errors_exit_1_with_a_clear_message(tmp_path):
     write(src, ["الاسم"], [["احمد"]])
     assert run("mask", str(src), "--no-ner", "--col", "bad-format").returncode == 1
     assert run("mask", str(src), "--no-ner", "--col", "الاسم=NOPE").returncode == 1
-    bad = tmp_path / "d.pdf"
-    bad.write_bytes(b"%PDF")
+    bad = tmp_path / "d.docx"
+    bad.write_bytes(b"PK")
     r = run("mask", str(bad), "--no-ner")
     assert r.returncode == 1 and "Unsupported" in r.stderr
+    corrupt = tmp_path / "d.pdf"  # PDF is supported now (OCR): a corrupt one is BLOCKED, fail-closed
+    corrupt.write_bytes(b"%PDF")
+    r = run("mask", str(corrupt), "--no-ner")
+    assert r.returncode == 2 and "BLOCKED" in r.stderr
     assert run("mask", str(tmp_path / "missing.csv"), "--no-ner").returncode == 1
 
 

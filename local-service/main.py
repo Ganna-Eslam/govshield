@@ -1,10 +1,11 @@
-import os
+﻿import os
 import secrets
 import sys
 import threading
 import time
 
 from fastapi import FastAPI, Header, HTTPException
+from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
 BASE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -26,12 +27,32 @@ _LOCK = threading.Lock()
 # الـmapping نفسه جوه الـVault مشفّر، ومبيرجعش للـExtension أبدًا.
 SESSIONS: dict[str, dict] = {}
 
+# Who may read this service from a web page. The Chrome extension calls it from
+# its service worker, which needs no CORS at all; this is only for a call made
+# from the page's own context.
+ALLOWED_ORIGINS = [o.strip() for o in os.environ.get(
+    "GOVSHIELD_ALLOWED_ORIGINS", "https://chatgpt.com").split(",") if o.strip()]
+
 app = FastAPI(title="GOVSHIELD Local Service")
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=ALLOWED_ORIGINS,
+    allow_methods=["GET", "POST", "DELETE"],
+    allow_headers=["content-type", "x-govshield-token"],
+    max_age=600,
+)
 
 
 class ProtectRequest(BaseModel):
     session_id: str = Field(min_length=1, max_length=64)
-    text: str = Field(max_length=20000)
+    text: str = Field(default="", max_length=20000)
+    # Batch form: every text part of one chat request in a single call, sharing
+    # one session (so one value gets one token across all the parts).
+    texts: list[str] | None = Field(default=None, max_length=64)
+    # The caller needs the map to put the original values back into the streamed
+    # reply. Off by default: the map holds the original values.
+    include_mapping: bool = False
 
 
 class RestoreRequest(BaseModel):
@@ -81,19 +102,37 @@ def health():
 @app.post("/api/v1/protect/text")
 def protect_text(req: ProtectRequest, x_govshield_token: str | None = Header(default=None)):
     check_token(x_govshield_token)
+    texts = req.texts if req.texts is not None else [req.text]
+    if not texts:
+        raise HTTPException(status_code=400, detail="text or texts is required")
+
     pid, created = _acquire(req.session_id)
-    result = pipeline.protect(req.text, session_id=pid)
-    if result["status"] != "protected":
-        if created:                                          # مفيش حاجة اتخزنت: منسيبش جلسة فاضية
-            with _LOCK:
-                _close(req.session_id)
-        return {"status": "blocked", "outbound_allowed": False, "reason": result["reason"]}
-    return {
+    safe_texts: list[str] = []
+    mapping: dict[str, str] = {}
+    count = 0
+    for t in texts:
+        result = pipeline.protect(t, session_id=pid, return_mapping=req.include_mapping)
+        if result["status"] != "protected":                  # Fail-closed: لو جزء واحد اتمنع، كله يتمنع
+            if created:                                      # مفيش حاجة اتبعتت: منسيبش جلسة فاضية
+                with _LOCK:
+                    _close(req.session_id)
+            return {"status": "blocked", "outbound_allowed": False, "reason": result["reason"]}
+        safe_texts.append(result["safe_text"])
+        count += result["count"]
+        if req.include_mapping:
+            mapping.update(result["mapping"])
+
+    payload = {
         "status": "protected",
-        "safe_text": result["safe_text"],
-        "detections_count": result["count"],
+        "safe_text": safe_texts[0],
+        "detections_count": count,
         "outbound_allowed": True,
     }
+    if req.texts is not None:
+        payload["safe_texts"] = safe_texts
+    if req.include_mapping:
+        payload["mapping"] = mapping
+    return payload
 
 
 @app.post("/api/v1/restore/response")

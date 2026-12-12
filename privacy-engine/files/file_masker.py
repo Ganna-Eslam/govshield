@@ -16,13 +16,15 @@ for _sub in ("detection", "masking", "validation", "policy"):
 
 from base import Detection          # noqa: E402
 from detect import detect, norm_ar  # noqa: E402
+from egypt_detectors import find_address_spans  # noqa: E402
 from validate import validate       # noqa: E402
 from canonical import canonical     # noqa: E402
 from policy_engine import Action, default_policy  # noqa: E402
 
-# بيدعم أنواع فيها underscore (TAX_ID, CAR_PLATE...) وتوكنز قديمة (8 hex) وجديدة (12 hex)
-TOKEN_RE = re.compile(r"\[\[[A-Z][A-Z_]*_[0-9A-F]{8,64}\]\]")
+# بيدعم أنواع فيها underscore (TAX_ID, CAR_PLATE...) وتوكنز قديمة (4-8 hex) وجديدة (12 hex)
+TOKEN_RE = re.compile(r"\[\[[A-Z][A-Z_]*_[0-9A-F]{1,64}\]\]")
 NULLISH = {"", "-", "--", "n/a", "na", "null", "none", "nan", "لا يوجد", "لايوجد"}
+_OCR_EXTS = {".png", ".jpg", ".jpeg", ".bmp", ".tif", ".tiff", ".pdf"}
 VALID_TYPES = {"PERSON", "NID", "PHONE", "EMAIL", "CARD", "IBAN",
                "ADDRESS", "PASSWORD", "SKIP"}
 
@@ -70,23 +72,11 @@ def classify_header(header, overrides=None):
 
 
 # ---------------------------------------------------------------- address recognizer
-_W = r"[\u0621-\u064A\u0660-\u06690-9A-Za-z]+"
-_AR_KW = (r"(?:شارع|ش(?=\s)|حي|ميدان|طريق|كورنيش|عمارة|عماره|برج|مدينة|مدينه|"
-          r"قرية|قريه|محافظة|محافظه|منطقة|منطقه|عزبة|عزبه|نجع|كفر)")
-AR_ADDRESS = re.compile(
-    r"(?<![\u0621-\u064A])(?:(?:\d+|[\u0660-\u0669]+)\s+)?" + _AR_KW +
-    r"\s+" + _W + r"(?:[\s,،\-]+" + _W + r"){0,5}")
-EN_ADDRESS = re.compile(
-    r"\b\d{1,5}\s+(?:[A-Za-z][A-Za-z.'-]*\s+){1,4}"
-    r"(?:Street|St|Road|Rd|Avenue|Ave|Boulevard|Blvd|Lane|Ln)\b\.?", re.IGNORECASE)
-
-
+# نفس كاشف العنوان اللي في محرك الكشف (privacy-engine/detection/egypt_detectors.py)،
+# عشان النص والملفات يستخدموا نفس القواعد بالظبط.
 def find_addresses(text):
-    out = []
-    for rx in (AR_ADDRESS, EN_ADDRESS):
-        for m in rx.finditer(text):
-            out.append(Detection("ADDRESS", m.start(), m.end(), m.group(), 0.8, "regex"))
-    return out
+    return [Detection("ADDRESS", s, e, text[s:e], 0.8, "context")
+            for s, e in find_address_spans(text)]
 
 
 STRUCTURED = {"NID", "PHONE", "EMAIL", "CARD", "IBAN", "SECRET"}
@@ -503,7 +493,19 @@ def _verify_output(dst, mapping):
         if token:
             fail(token, "the output file")
 # ---------------------------------------------------------------- public API
-def mask_file(src, dst, map_file=None, key_file=None, header_row=1, overrides=None, policy=None):
+def mask_file(src, dst, map_file=None, key_file=None, header_row=1, overrides=None,
+              image_mode="redact", image_vault=None, policy=None):
+    if os.path.splitext(src)[1].lower() in _OCR_EXTS:
+        # images / scanned PDFs via OCR.
+        #   image_mode="redact": black boxes, irreversible, no mapping or key file
+        #   image_mode="token" : tokens on white boxes + encrypted mapping (restores the AI's text reply)
+        from ocr_engine import protect_file
+        r = protect_file(src, dst, image_mode, image_vault)
+        if image_mode == "token":
+            r["map_file"] = map_file or dst + ".map.enc"
+            r["key_file"] = key_file or dst + ".key"
+            save_mapping(r["mapping"], r["map_file"], r["key_file"])
+        return r
     map_file = map_file or dst + ".map.enc"
     key_file = key_file or dst + ".key"
     overrides = {_hnorm(k): v.upper() for k, v in (overrides or {}).items()}
@@ -529,9 +531,30 @@ def mask_file(src, dst, map_file=None, key_file=None, header_row=1, overrides=No
 
 
 def unmask_file(src, dst, map_file=None, key_file=None, header_row=1):
+    if os.path.splitext(src)[1].lower() in _OCR_EXTS:
+        raise ValueError("The image itself cannot be restored. To restore the AI's text reply, "
+                         "use restore_text_file() with the image's mapping and key")
     map_file = map_file or src + ".map.enc"
     key_file = key_file or src + ".key"
     mapping = load_mapping(map_file, key_file)
     stats = Counter()
     process_file(src, dst, _make_unmask_fn(mapping, stats), stats, header_row)
+    return {"output": dst, "stats": stats}
+
+
+def restore_text_file(src, dst, map_file, key_file):
+    """Put the original values back into a plain-text AI reply that contains tokens."""
+    mapping = load_mapping(map_file, key_file)
+    text = open(src, "r", encoding="utf-8").read()
+    stats = Counter()
+
+    def sub(m):
+        tok = m.group(0)
+        if tok in mapping:
+            stats[("restored",)] += 1
+            return mapping[tok]
+        stats[("unknown_token",)] += 1
+        return tok
+    with open(dst, "w", encoding="utf-8", newline="") as f:
+        f.write(TOKEN_RE.sub(sub, text))
     return {"output": dst, "stats": stats}
