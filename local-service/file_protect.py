@@ -48,6 +48,30 @@ from detect import detect, normalize           # noqa: E402
 from mask import mask                          # noqa: E402
 from policy_engine import Action, default_policy  # noqa: E402
 
+_POLICY = None
+
+
+def set_policy(policy) -> None:
+    """The local service hands its policy here, so an upload follows the same rules as
+    typed text (a plain secret is removed, a private key or cloud key stops the file)."""
+    global _POLICY
+    _POLICY = policy
+
+
+def _policy():
+    return _POLICY if _POLICY is not None else default_policy()
+
+
+def _marker(vtype: str) -> str:
+    """What stays in the file where a value was removed for good (never stored, never restored)."""
+    return "[[SECRET_REMOVED]]" if vtype == "SECRET" else "[[REDACTED_%s]]" % vtype
+
+
+def _stopped(vtype: str) -> "Blocked":
+    if vtype == "SECRET":
+        return Blocked("the file contains a private key or a cloud key, so it was stopped")
+    return Blocked("the file contains a %s that the policy does not allow, so it was stopped" % vtype)
+
 # --- limits ----------------------------------------------------------------
 # Total size accepted by the endpoint. Everything travels base64 inside one JSON
 # answer, so this stays modest.
@@ -340,16 +364,16 @@ def _seal(safe: str, mapping: dict, by_value: dict) -> str:
     skipped) is masked here instead of being a reason to refuse the upload, so
     the same file always ends up masked instead of sometimes refused.
     """
+    policy = _policy()
     for _ in range(MAX_SEAL_PASSES):
         residual = [d for d in detect(_neutralize(safe, mapping)) if d.end > d.start]
-        secrets_found = sum(1 for d in residual if d.type == "SECRET")
-        if secrets_found:
-            raise Blocked("the file contains a password or a key (%d match(es)), so it was "
-                          "stopped" % secrets_found)
         if not residual:
             return safe
         spans = _token_spans(safe, mapping)
         for det in sorted(residual, key=lambda d: (-d.start, -d.end)):
+            action = policy.action_for(det.type, det.value)[0]
+            if action is Action.BLOCK:
+                raise _stopped(det.type)
             for s, e in _free_segments(det.start, det.end, spans):
                 while s < e and safe[s].isspace():
                     s += 1
@@ -357,12 +381,21 @@ def _seal(safe: str, mapping: dict, by_value: dict) -> str:
                     e -= 1
                 if e - s < 3 or not any(ch.isalnum() for ch in safe[s:e]):
                     continue
+                if action is Action.REDACT:
+                    # removed for good: no token, nothing stored, nothing to restore
+                    safe = safe[:s] + _marker(det.type) + safe[e:]
+                    spans = _token_spans(safe, mapping)
+                    continue
                 value = safe[s:e]
                 token = by_value.get(value) or _canonical_token(det.type, value, mapping)
                 by_value.setdefault(value, token)
                 mapping.setdefault(token, value)
                 safe = safe[:s] + token + safe[e:]
                 spans = _token_spans(safe, mapping)
+    # out of passes: anything that must be removed and still reads here stops the file
+    for det in detect(_neutralize(safe, mapping)):
+        if det.end > det.start and policy.action_for(det.type, det.value)[0] in (Action.REDACT, Action.BLOCK):
+            raise Blocked("a value that must be removed could not be removed, so the file was stopped")
     return safe
 
 
@@ -389,7 +422,7 @@ def _mask_with_policy(chunk: str, dets):
     """Like mask(), but a type the policy REDACTs (card, CVV, card expiry) gets a
     marker instead of a token: it is never stored and never comes back. Every other
     type gets one token per value, exactly as mask() does."""
-    policy = default_policy()
+    policy = _policy()
     if all(policy.action_for(d.type, d.value)[0] is Action.TOKEN for d in dets):
         return mask(chunk, dets)         # the common case: the plain engine
     mapping, by_value = {}, {}
@@ -397,10 +430,9 @@ def _mask_with_policy(chunk: str, dets):
     for d in sorted(dets, key=lambda d: d.start, reverse=True):
         action = policy.action_for(d.type, d.value)[0]
         if action is Action.BLOCK:
-            raise Blocked("the file contains a %s that the policy does not allow, so it was "
-                          "stopped" % d.type)
+            raise _stopped(d.type)
         if action is Action.REDACT:
-            repl = "[[REDACTED_%s]]" % d.type
+            repl = _marker(d.type)
         else:                            # TOKEN (and KEEP: keep nothing visible, tokenise)
             if d.value not in by_value:
                 while True:
@@ -424,10 +456,6 @@ def _mask_piece(text: str, mapping: dict, by_value: dict):
     dets_all = []
     for chunk in _chunks(text):
         dets = detect(chunk)
-        secrets_found = sum(1 for d in dets if d.type == "SECRET")
-        if secrets_found:
-            raise Blocked("the file contains a password or a key (%d match(es)), so it was "
-                          "stopped" % secrets_found)
         dets_all.extend(dets)
         if dets:
             safe, local = _mask_with_policy(chunk, dets)
@@ -477,7 +505,7 @@ def _protect_text(raw: bytes):
 def _protect_xlsx(raw: bytes):
     from file_masker import TokenVault, _make_mask_fn, _verify_output, process_file
 
-    vault = TokenVault()
+    vault = TokenVault(_policy())
     stats = Counter()
     with tempfile.TemporaryDirectory() as work:
         src = os.path.join(work, "in.xlsx")

@@ -352,10 +352,30 @@ def test_an_animated_webp_is_refused_instead_of_half_masked():
 
 # ---------------------------------------------------------------- refusals
 
-def test_secret_blocks_the_file():
-    body = post_file("password: Hunter2xyz\n".encode("utf-8")).json()
+PEM = (b"-----BEGIN RSA PRIVATE KEY-----\n"
+       b"MIIEvQIBADANBgkqhkiG9w0BAQEFAASCBKcwggSjAgEAAoIBAQC7VJTUt9Us8cKj\n"
+       b"-----END RSA PRIVATE KEY-----\n")
+
+
+def test_plain_secret_is_removed_and_the_file_continues():
+    out, body = protected(post_file("password: Hunter2xyz\nرقم 01012345678\n".encode("utf-8")))
+    text = out.decode("utf-8")
+    assert "Hunter2xyz" not in text and "[[SECRET_REMOVED]]" in text, text
+    assert "Hunter2xyz" not in " ".join(body["mapping"].values()), "a secret must never be stored"
+    assert "01012345678" in body["mapping"].values()      # the phone still comes back
+
+
+def test_plain_secret_in_a_csv_cell_is_removed():
+    raw = "name,notes\nAhmed,password: Hunter2xyz\n".encode("utf-8")
+    out, body = protected(post_file(raw, name="people.csv", mime="text/csv"))
+    assert "Hunter2xyz" not in out.decode("utf-8")
+    assert "Hunter2xyz" not in " ".join(body["mapping"].values())
+
+
+def test_private_key_blocks_the_file():
+    body = post_file(PEM).json()
     assert body["status"] == "blocked" and body["outbound_allowed"] is False
-    assert "password" in body["reason"].lower() or "key" in body["reason"].lower()
+    assert "key" in body["reason"].lower()
 
 
 def test_zip_is_refused_as_unsupported():
@@ -492,10 +512,10 @@ def test_a_foreign_token_shape_does_not_hide_a_national_id():
 
 
 def test_refusal_reason_carries_no_value():
-    body = post_file(b"password: hunter2-Secret-Value\n").json()
+    body = post_file(PEM).json()
     assert body["status"] == "blocked", body
-    assert "hunter2" not in body["reason"], body["reason"]
-    assert "Secret-Value" not in body["reason"], body["reason"]
+    assert "MIIEvQ" not in body["reason"], body["reason"]
+    assert "7VJTUt9Us8cKj" not in body["reason"], body["reason"]
 
 
 def test_typed_text_does_not_hide_behind_a_token_shape():

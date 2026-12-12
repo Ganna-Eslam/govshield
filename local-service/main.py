@@ -23,6 +23,8 @@ from file_protect import Blocked, protect_file_bytes  # noqa: E402
 # private keys and cloud keys BLOCK the whole message. GOVSHIELD_POLICY (if set) overrides.
 SERVICE_POLICY = (pipeline.get_policy() if os.environ.get("GOVSHIELD_POLICY") else
                   pipeline.Policy.from_json({"types": {"SECRET": "REDACT"}, "hard_block": True}))
+import file_protect  # noqa: E402
+file_protect.set_policy(SERVICE_POLICY)  # uploads follow the same policy as typed text
 
 # Token للتحقق بين الـExtension والـService
 TOKEN = os.environ.get("GOVSHIELD_TOKEN") or secrets.token_urlsafe(24)
