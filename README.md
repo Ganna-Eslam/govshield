@@ -4,6 +4,8 @@ GovShield finds the private values in what you are about to send, replaces each 
 token, and puts the original values back into the reply. It runs on your own machine: the
 masking engine and the token map never leave it.
 
+Install and use it step by step: [`INSTALL.md`](INSTALL.md). This file has the detail behind it.
+
 Three parts:
 
 | Part | What it is | Where |
