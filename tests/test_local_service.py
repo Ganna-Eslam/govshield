@@ -68,12 +68,23 @@ def test_same_value_same_token_within_a_session_only(client):
     assert restore(client, t1, "A").json()["text"] == f"الرقم {NID}"
 
 
-def test_secret_is_blocked_and_leaves_no_session_behind(client, svc):
+def test_plain_secret_is_removed_and_message_continues(client, svc):
+    r = protect(client, f"password: Hunter2xyz and the number {NID}").json()
+    assert r["status"] == "protected" and r["outbound_allowed"] is True
+    assert "Hunter2xyz" not in str(r) and NID not in str(r)
+    assert "[[SECRET_REMOVED]]" in r["safe_text"]
+
+
+def test_private_key_is_blocked_and_leaves_no_session_behind(client, svc):
     import pipeline
     before = set(pipeline._SESSIONS)
-    r = protect(client, f"password: Hunter2xyz والرقم {NID}").json()
-    assert r == {"status": "blocked", "outbound_allowed": False, "reason": "secret detected"}
-    assert "Hunter2xyz" not in str(r) and NID not in str(r)
+    pem = "\n".join(["-----BEGIN RSA PRIVATE KEY-----",
+                     "MIIBOgIBAAJBAKj34GkxFhD90vcNLYLInFEX6Ppy1tPf9Cnzj4p4WGeKLs1Pt8Qu",
+                     "-----END RSA PRIVATE KEY-----"])
+    r = protect(client, f"{pem} and the number {NID}").json()
+    assert r == {"status": "blocked", "outbound_allowed": False,
+                 "reason": "private key or cloud key detected"}
+    assert NID not in str(r)
     assert svc.SESSIONS == {} and set(pipeline._SESSIONS) == before
 
 

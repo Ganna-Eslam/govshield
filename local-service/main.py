@@ -12,6 +12,11 @@ BASE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(BASE, "privacy-engine"))
 import pipeline  # noqa: E402
 
+# Extension policy: a plain secret (password, token) is REMOVED and the message continues;
+# private keys and cloud keys BLOCK the whole message. GOVSHIELD_POLICY (if set) overrides.
+SERVICE_POLICY = (pipeline.get_policy() if os.environ.get("GOVSHIELD_POLICY") else
+                  pipeline.Policy.from_json({"types": {"SECRET": "REDACT"}, "hard_block": True}))
+
 # Token للتحقق بين الـExtension والـService
 TOKEN = os.environ.get("GOVSHIELD_TOKEN") or secrets.token_urlsafe(24)
 if not os.environ.get("GOVSHIELD_TOKEN"):
@@ -111,7 +116,8 @@ def protect_text(req: ProtectRequest, x_govshield_token: str | None = Header(def
     mapping: dict[str, str] = {}
     count = 0
     for t in texts:
-        result = pipeline.protect(t, session_id=pid, return_mapping=req.include_mapping)
+        result = pipeline.protect(t, session_id=pid, policy=SERVICE_POLICY,
+                                 return_mapping=req.include_mapping)
         if result["status"] != "protected":                  # Fail-closed: لو جزء واحد اتمنع، كله يتمنع
             if created:                                      # مفيش حاجة اتبعتت: منسيبش جلسة فاضية
                 with _LOCK:
