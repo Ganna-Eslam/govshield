@@ -102,6 +102,10 @@ def _close(client_id: str):
     entry = SESSIONS.pop(client_id, None)
     if entry:
         pipeline.close_session(entry["pid"])
+        iv = entry.pop("ivault", None)           # the OCR vault dies with the session
+        if iv is not None:
+            iv.close()
+        entry.get("files", {}).clear()
 
 
 def _gc(now: float):
@@ -186,8 +190,15 @@ async def protect_file(
     """
     check_token(x_govshield_token)
     raw = await file.read()
+    _acquire(session_id)                     # the session (and its OCR vault) must exist first
+    with _LOCK:
+        entry = SESSIONS.get(session_id)
+        if entry is not None and "ivault" not in entry:
+            entry["ivault"] = file_protect.new_image_vault()
+        ivault = entry.get("ivault") if entry else None
     try:
-        result = protect_file_bytes(raw, file.content_type or "", mode, file.filename or "")
+        result = protect_file_bytes(raw, file.content_type or "", mode, file.filename or "",
+                                    vault=ivault)
     except Blocked as exc:
         return {"status": "blocked", "outbound_allowed": False, "reason": exc.reason}
     except Exception as exc:                 # Fail-closed; only the type, never the text

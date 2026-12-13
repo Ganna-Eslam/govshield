@@ -76,9 +76,13 @@ def test_protect_card_tokenises_id_and_never_keeps_the_portrait():
 def test_clean_mode_off_leaves_the_picture_alone(monkeypatch):
     monkeypatch.setattr(id_card, "MODE", "off")
     img = _card(with_photo=False)
-    vault = ocr_engine.ImageVault()
-    ocr_engine.protect_image_obj(img, "token", vault)           # must not call clean_card
     called = []
     monkeypatch.setattr(id_card, "clean_card", lambda *a, **k: called.append(1))
-    ocr_engine.protect_image_obj(img, "token", ocr_engine.ImageVault())
+    # With the cleaning off a patterned card may be refused (the waves are unread ink); what
+    # this test pins is that the cleaner is never called.
+    for _ in range(2):
+        try:
+            ocr_engine.protect_image_obj(img, "token", ocr_engine.ImageVault())
+        except ocr_engine.OcrBlocked:
+            pass
     assert not called

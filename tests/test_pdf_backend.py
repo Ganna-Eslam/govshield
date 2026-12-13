@@ -86,3 +86,14 @@ def test_service_takes_every_pdf_through_ocr_without_pymupdf(tmp_path, monkeypat
     assert res["status"] == "protected" and res["kind"] == "pdf_ocr"
     assert res["bytes"][:4] == b"%PDF"
     assert "01012345678" in res["mapping"].values()
+
+
+def test_page_cap_message_names_the_missing_pymupdf(monkeypatch):
+    import file_protect
+    import pdf_backend
+    import ocr_engine
+    monkeypatch.setattr(ocr_engine, "ocr_ready", lambda: (True, "ok"))
+    monkeypatch.setattr(pdf_backend, "have_pymupdf", lambda: False)
+    with pytest.raises(file_protect.Blocked) as e:
+        file_protect._protect_ocr(b"%PDF-", ".pdf", file_protect.OCR_PAGE_CAP + 1)
+    assert "PyMuPDF" in e.value.reason

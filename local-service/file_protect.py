@@ -23,6 +23,7 @@ privacy-engine/pipeline.py, and the local service already imports the latter, so
 the text decoding and the PDF rebuild below are self-contained on purpose.
 """
 import codecs
+import contextvars
 import hashlib
 import hmac
 import html
@@ -82,7 +83,12 @@ MAX_FILE_BYTES = 5 * 1024 * 1024
 MAX_TEXT_BYTES = 100 * 1024
 # Scanned PDFs cost one OCR pass per page, and a browser upload cannot wait for
 # thirty of them. Mask bigger documents in the app and upload the masked copy.
-OCR_PAGE_CAP = 5
+# The three page limits, in one place:
+#   OCR_PAGE_CAP   (here, 5)   pages OCR'd per upload through the extension service
+#   MAX_PDF_PAGES  (here, 50)  pages of a PDF with a text layer (PyMuPDF path, no OCR)
+#   ocr_engine.MAX_PAGES (30)  the desktop app / command line, which can wait
+# Without PyMuPDF every PDF is OCR'd, so OCR_PAGE_CAP then applies to text PDFs too.
+OCR_PAGE_CAP = int(os.environ.get("GOVSHIELD_OCR_PAGE_CAP", "5"))
 MAX_PDF_PAGES = 50
 # A picture inside a text-layer PDF is masked with the same engine as a picture
 # uploaded on its own. These keep that near-free for a document that only carries
@@ -117,10 +123,18 @@ _TEXT_MIMES = ("application/json", "application/xml", "application/x-yaml")
 _CSV_MIMES = ("text/csv", "application/csv", "text/tab-separated-values",
               "application/vnd.ms-excel")
 
-# One vault for the life of the process: the OCR engine numbers tokens per type
-# ([[PERSON_1]], [[PERSON_2]]), and a fresh vault per upload would hand out
-# [[PERSON_1]] twice with two different values.
-_IMAGE_VAULT = None
+# The OCR engine numbers tokens per type ([[PERSON_1]], [[PERSON_2]]), so two files of
+# one chat must share a vault or [[PERSON_1]] would be handed out twice with two
+# different values. That vault belongs to the SESSION, not to the process: the caller
+# (main.py) keeps one per session and passes it to protect_file_bytes(vault=...), and it
+# is wiped when the session closes. Without one, every call gets a throw-away vault.
+_CURRENT_VAULT = contextvars.ContextVar("govshield_image_vault", default=None)
+
+
+def new_image_vault():
+    """A fresh OCR vault for one session. Caller owns it and must call .close() on it."""
+    from ocr_engine import ImageVault
+    return ImageVault()
 
 
 class Blocked(Exception):
@@ -543,6 +557,11 @@ def _protect_table(raw: bytes, ext: str = ".xlsx"):
         except Exception as exc:
             raise Blocked("the %s could not be protected (%s)"
                           % ("spreadsheet" if ext == ".xlsx" else "table", type(exc).__name__))
+        finally:
+            # the per-cell detection cache is keyed by the real cell text: it speeds up one
+            # table, and must not keep those values after it
+            from file_masker import _free_text_dets
+            _free_text_dets.cache_clear()
         with open(dst, "rb") as f:
             out = f.read()
     if ext == ".xlsx":
@@ -816,11 +835,10 @@ def _verify_pdf(out: bytes, mapping: dict):
 
 # ---------------------------------------------------------------- ocr
 def _vault():
-    global _IMAGE_VAULT
-    if _IMAGE_VAULT is None:
-        from ocr_engine import ImageVault
-        _IMAGE_VAULT = ImageVault()
-    return _IMAGE_VAULT
+    """The session's vault when the caller gave one; otherwise a fresh one that lives
+    only as long as this call (nothing is kept in a module global)."""
+    v = _CURRENT_VAULT.get()
+    return v if v is not None else new_image_vault()
 
 
 def _protect_ocr(raw: bytes, ext: str, pages: int = 0):
@@ -830,6 +848,13 @@ def _protect_ocr(raw: bytes, ext: str, pages: int = 0):
     if not ready:
         raise Blocked("OCR is not available on this machine: " + reason)
     if pages > OCR_PAGE_CAP:
+        import pdf_backend
+        if ext == ".pdf" and not pdf_backend.have_pymupdf():
+            # a text PDF lands here only because this build has no PyMuPDF: say so
+            raise Blocked("this PDF is %d pages and, in a build without PyMuPDF, every PDF is "
+                          "read as a scan and the extension path masks up to %d pages; mask it "
+                          "in the app, or install PyMuPDF to keep the 50-page limit for text PDFs"
+                          % (pages, OCR_PAGE_CAP))
         raise Blocked("this scan is %d pages and the extension path masks up to %d; "
                       "mask it in the app and upload the masked copy" % (pages, OCR_PAGE_CAP))
 
@@ -1046,7 +1071,20 @@ def _protect_webp(raw: bytes):
 
 
 # ---------------------------------------------------------------- entry point
-def protect_file_bytes(raw: bytes, mime: str = "", mode: str = "token", filename: str = ""):
+def protect_file_bytes(raw: bytes, mime: str = "", mode: str = "token", filename: str = "",
+                       vault=None):
+    """Mask one uploaded file. `vault` is the session's OCR vault (see new_image_vault);
+    when it is None the call uses a private vault and nothing outlives it."""
+    # one vault shared by every OCR step of this call (a fresh one when none is given, so
+    # two pictures of one PDF still number their tokens consistently)
+    token = _CURRENT_VAULT.set(vault if vault is not None else new_image_vault())
+    try:
+        return _protect_file_bytes(raw, mime, mode, filename)
+    finally:
+        _CURRENT_VAULT.reset(token)
+
+
+def _protect_file_bytes(raw: bytes, mime: str = "", mode: str = "token", filename: str = ""):
     """Mask one uploaded file.
 
     Returns {"status", "kind", "mime_type", "bytes", "mapping", "count", "notes"}.

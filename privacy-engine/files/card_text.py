@@ -20,7 +20,7 @@ import id_card  # noqa: E402
 import ocr_engine  # noqa: E402
 from detect import detect  # noqa: E402
 from file_masker import _resolve, find_addresses  # noqa: E402
-from ocr_rules import extra_detections, ocr_fix  # noqa: E402
+from ocr_rules import TOKENIZABLE, extra_detections, ocr_fix, value_ok  # noqa: E402
 
 HEADER = "GovShield ID card data (read locally from the card; the picture is not sent)"
 
@@ -50,15 +50,37 @@ def _read_lines(img):
     return [" ".join(w.text for w in ln) for ln in best if ln]
 
 
-def _fields(text):
+BLACKED = "[[UNREADABLE_NUMBER]]"
+
+
+def safe_text(text):
+    """The OCR text, prepared for the normal text masker (same OCR rules as the picture path).
+
+    The text masker is written for clean text, so a phone read as "O1O 1234 5678", a card with
+    one wrong digit or a long number no pattern knows would pass straight through it. So here:
+      R1  digit look-alikes inside a mostly-numeric run are turned into digits (the masker then
+          finds the phone/ID as usual and gives it a token);
+      R2/R3  long numbers and IBAN-shaped text that no detector covers are replaced by a fixed
+          marker (no mapping, never restored), the same as the black boxes on a picture."""
     fixed = ocr_fix(text)
-    found = detect(text) + (detect(fixed) if fixed != text else []) + find_addresses(text)
-    dets = _resolve(found, text)
+    dets = _resolve(detect(fixed) + find_addresses(fixed), fixed)
+    extras = extra_detections(fixed, fixed, dets)
+    out = fixed
+    for d in sorted(extras, key=lambda d: d.start, reverse=True):
+        out = out[:d.start] + BLACKED + out[d.end:]
+    return out
+
+
+def _fields(text):
+    """The "important data" list. Only values that may get a token and pass their structure
+    check are listed with their value; nothing else is repeated here."""
+    dets = _resolve(detect(text) + find_addresses(text), text)
     for d in dets:
         d.value = text[d.start:d.end]
-    dets += extra_detections(fixed, text, dets)
     seen, out = set(), []
     for d in sorted(dets, key=lambda d: d.start):
+        if d.type not in TOKENIZABLE or not value_ok(d):
+            continue
         key = (d.type, " ".join(d.value.split()))
         if key in seen:
             continue
@@ -76,7 +98,7 @@ def card_to_text(path):
         lines = _read_lines(clean)
         if not lines:
             raise ocr_engine.OcrBlocked("no readable text found on page %d" % n)
-        text = "\n".join(lines)
+        text = safe_text("\n".join(lines))
         parts.append("=== page %d: important data ===" % n)
         parts.extend(_fields(text) or ["(nothing recognised)"])
         parts += ["", "=== page %d: text as read ===" % n, text, ""]
@@ -90,3 +112,10 @@ def restore(text, mapping):
     for token in sorted(mapping, key=len, reverse=True):
         text = text.replace(token, mapping[token])
     return text
+
+
+def verify_masked(masked):
+    """Last check on the text that is about to be sent: nothing sensitive may still be readable
+    in it (same rules as the picture path). Raises OcrBlocked, so nothing is written."""
+    if ocr_engine._leftover(masked):
+        raise ocr_engine.OcrBlocked("sensitive pattern still readable in the masked card text")

@@ -33,10 +33,13 @@ value is in the README.
 - **OCR misses.** A picture is read by OCR; a value it misreads and does not flag can stay
   visible. Text the OCR cannot read at all is covered or the picture is refused, but this is
   best effort.
-- **Faces and photos.** The picture engine reads and covers text only. A photo on an ID card or
-  any other picture (a face, a signature, a fingerprint) is not detected and reaches the AI
-  provider as it is. Biometric data is not protected. Do not upload pictures of people that you
-  would not show the provider.
+- **Faces and photos.** The picture engine reads and covers text. On a card it also finds a
+  large, busy, portrait-shaped blob and replaces it with one grey box (id_card.py), but that is a
+  heuristic tested on synthetic noise squares, not on real faces. If no portrait is found and the
+  plain picture passes, the original picture (background and any face) is sent as it is. A face
+  elsewhere, a signature or a fingerprint is not detected. Biometric data is not guaranteed
+  protected. Do not upload pictures of people that you would not show the provider. The
+  card-to-text path (card_text.py) never sends the picture, so the face cannot leave there.
 - **Pages the engine refuses.** A page with a lot of unreadable content, or text that is still
   readable after covering, is refused, not guessed at. Faint background patterns (guilloche,
   waves) are ignored, strong unread ink is covered. A scan of several cards on one page can

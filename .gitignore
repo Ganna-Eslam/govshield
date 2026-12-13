@@ -19,3 +19,15 @@ samples/
 
 # Delivery copies from WhatsApp. Never committed.
 _incoming/
+
+_internal/
+dist/
+build/
+*.spec
+.venv/
+__pycache__/
+*.pyc
+
+.idea/
+*.exe
+app/

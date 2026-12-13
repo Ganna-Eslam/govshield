@@ -63,3 +63,26 @@ def test_a_blank_picture_is_refused_not_written(tmp_path):
     Image.new("RGB", (600, 400), "white").save(path)
     with pytest.raises(ocr_engine.OcrBlocked):
         card_text.card_to_text(path)
+
+
+# ---- the leak found in review: OCR-misread values must not pass the text masker unchanged
+def test_misread_phone_and_long_number_do_not_survive_the_text_path():
+    raw = "Phone: O1O 1234 5678\nCard: 4111 1111 1111 1112\nName: Ahmed Hassan"
+    safe = card_text.safe_text(raw)
+    res = file_protect.protect_file_bytes(
+        ("important data\n" + safe).encode(), "text/plain", "token", "card.txt")
+    masked = res["bytes"].decode()
+    for leaked in ("1234 5678", "4111 1111 1111 1112"):
+        assert leaked not in masked
+    card_text.verify_masked(masked)                 # must not raise
+
+
+def test_important_data_does_not_list_uncheckable_numbers():
+    safe = card_text.safe_text("Card: 4111 1111 1111 1112")
+    assert all("LONG_NUMBER" not in f for f in card_text._fields(safe))
+    assert "4111" not in "\n".join(card_text._fields(safe))
+
+
+def test_verify_masked_refuses_a_value_left_readable():
+    with pytest.raises(ocr_engine.OcrBlocked):
+        card_text.verify_masked("call me on 01012345678")

@@ -96,7 +96,7 @@ and use De-mask response.
 ## Settings (environment variables)
 `GOVSHIELD_TESSERACT_CMD`, `GOVSHIELD_TESSDATA`, `GOVSHIELD_OCR_LANGS` (default `ara+eng`),
 `GOVSHIELD_OCR_MIN_CONF` (50), `GOVSHIELD_OCR_MIN_DIGITS` (9), `GOVSHIELD_OCR_UNREAD`, `GOVSHIELD_OCR_UNREAD_CONTRAST`, `GOVSHIELD_OCR_UNREAD_MAX_AREA`, `GOVSHIELD_OCR_MIN_PAGE_CONF` (40), `GOVSHIELD_OCR_MAX_PIXELS`,
-`GOVSHIELD_OCR_MAX_PAGES` (30), `GOVSHIELD_OCR_TIMEOUT` (90 s per OCR call), `GOVSHIELD_OCR_PDF_DPI` (250).
+`GOVSHIELD_OCR_MAX_PAGES` (30: app / command line), `GOVSHIELD_OCR_PAGE_CAP` (5: the extension service, one upload), `GOVSHIELD_OCR_PREPROCESS` (auto|off: rotation, deskew, threshold), `GOVSHIELD_OCR_OSD_CONF` (2.0), `GOVSHIELD_OCR_TIMEOUT` (90 s per OCR call), `GOVSHIELD_OCR_PDF_DPI` (250).
 
 ## Setup on Windows
 1. Install Tesseract (UB Mannheim build) and tick the Arabic language data, or copy `ara.traineddata`

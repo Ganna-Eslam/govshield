@@ -41,6 +41,11 @@ def main(argv=None):
         return 2
     masked = res["bytes"].decode("utf-8")
     mapping = res["mapping"]
+    try:
+        card_text.verify_masked(masked)      # a second look before anything is written
+    except ocr_engine.OcrBlocked as exc:
+        print("stopped: %s. Nothing was written." % exc)
+        return 2
 
     if args.raw:
         with open(stem + ".txt", "w", encoding="utf-8") as f:

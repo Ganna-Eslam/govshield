@@ -40,6 +40,7 @@ from file_masker import _resolve, find_addresses  # noqa: E402
 from detect import detect  # noqa: E402
 import ocr_rules  # noqa: E402
 import ocr_ink  # noqa: E402
+import ocr_preprocess  # noqa: E402
 from ocr_rules import NEVER_TOKEN, TOKENIZABLE, ocr_fix, extra_detections  # noqa: E402
 from ocr_rules import value_ok as _value_ok  # noqa: E402
 
@@ -131,6 +132,46 @@ def _load_image(path):
         raise OcrBlocked("unreadable or corrupt image")
 
 
+def _erase_rules(g):
+    """Paint over long thin horizontal rules (section dividers, underlines) in the OCR input only.
+
+    Tesseract reads such a line as a low-confidence "word", which was then blacked out. The
+    output picture keeps its lines: only the copy that is read is changed."""
+    try:
+        import numpy as np
+        from scipy import ndimage
+    except ImportError:
+        return g
+    a = np.array(g)
+    dark = a < 160
+    length = max(120, int(0.12 * a.shape[1]))
+    thick = max(6, int(0.006 * max(a.shape)))
+    lines = ndimage.binary_opening(dark, structure=np.ones((1, length)))
+    lab, _n = ndimage.label(lines)
+    found = False
+    for i, sl in enumerate(ndimage.find_objects(lab), start=1):
+        if sl is not None and sl[0].stop - sl[0].start <= thick:
+            ys, xs = sl
+            grow = slice(max(0, ys.start - 2), ys.stop + 2)     # the anti-aliased edge too
+            a[grow, xs] = np.where(ndimage.binary_dilation(lab[grow, xs] == i, iterations=2),
+                                   255, a[grow, xs])
+            found = True
+    return Image.fromarray(a) if found else g
+
+
+def _is_solid_mark(img, w):
+    """True for a bullet or a dash: one small solid shape, which cannot carry a value."""
+    crop = img.crop((w.left, w.top, w.left + w.width, w.top + w.height)).convert("L")
+    ink = crop.point(lambda p: 255 if p < 128 else 0)
+    box = ink.getbbox()
+    if box is None:
+        return False
+    bw, bh = box[2] - box[0], box[3] - box[1]
+    if bh > 1.4 * bw or bw > 5 * bh or max(bw, bh) > 0.025 * img.width:
+        return False                      # tall (1, I, l), very long, or too big to be a mark
+    return ink.crop(box).histogram()[255] >= 0.7 * bw * bh
+
+
 def _prepare(img, kind):
     """Returns (image for OCR, scale factor to original coordinates)."""
     g = ImageOps.autocontrast(img.convert("L"))
@@ -147,9 +188,11 @@ def _prepare(img, kind):
         scale = 5000 / longest
     if scale != 1.0:
         g = g.resize((max(1, int(g.width * scale)), max(1, int(g.height * scale))), Image.LANCZOS)
+    g = _erase_rules(g)
     if kind.startswith("binary"):
-        mean = sum(i * c for i, c in enumerate(g.histogram())) / max(1, g.width * g.height)
-        g = g.point(lambda p, t=mean * 0.9: 255 if p > t else 0)
+        # Otsu (or a local threshold on uneven light) + a light median filter; the old
+        # "mean x 0.9" cut text on a grey or shaded background
+        g = ocr_preprocess.binarize(g)
     return g, scale
 
 
@@ -243,9 +286,9 @@ def _paint(img, boxes):
 
 def _clean_copy(img):
     """New image object built from pixels only, so no EXIF / info survives."""
-    clean = Image.new("RGB", img.size)
-    clean.putdata(list(img.getdata()))
-    return clean
+    rgb = img if img.mode == "RGB" else img.convert("RGB")
+    # frombytes: no getdata() (deprecated in Pillow, removed in 14) and much faster
+    return Image.frombytes("RGB", rgb.size, rgb.tobytes())
 
 
 # ---------------------------------------------------------------- is the value trustworthy?
@@ -314,6 +357,12 @@ class ImageVault:
 
     def clone(self):
         return copy.deepcopy(self)
+
+    def close(self):
+        """Forget every value. Called when the session ends."""
+        self.mapping.clear()
+        self._by.clear()
+        self._n.clear()
 
     def adopt(self, other):
         self.__dict__.update(copy.deepcopy(other.__dict__))
@@ -472,6 +521,11 @@ def _protect_image_core(img, mode="redact", vault=None, review=None, max_unread=
     for kind in PASSES:
         lines = _ocr_words(img, kind)
         ents, low, t, mean_conf, n = _analyze(lines)
+        marks = [w for w in low if len(w.text) <= 2 and _is_solid_mark(img, w)]
+        if marks:
+            low = [w for w in low if w not in marks]
+            t["LOW_CONFIDENCE"] -= len(marks)
+            t = +t                            # drop a count that fell to zero
         passes.append((lines, ents, low))
         total_words = max(total_words, n)
         best_conf = max(best_conf, mean_conf)
@@ -570,6 +624,7 @@ def protect_image_obj(img, mode="redact", vault=None, review=None):
     masked and returned; the original background and portrait never leave. A failed attempt leaves
     nothing in the vault or in `review`."""
     import id_card
+    img = ocr_preprocess.normalize(img)      # upright + untilted before anything reads it
     if id_card.MODE == "off":
         return _protect_image_core(img, mode, vault, review)
 
