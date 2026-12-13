@@ -49,6 +49,7 @@ OCR_EXTS = IMAGE_EXTS | PDF_EXTS
 
 LANGS = os.environ.get("GOVSHIELD_OCR_LANGS", "ara+eng")
 MIN_WORD_CONF = float(os.environ.get("GOVSHIELD_OCR_MIN_CONF", "50"))       # below: paint anyway
+REPAIR_ROUNDS = int(os.environ.get("GOVSHIELD_OCR_REPAIR_ROUNDS", "2"))
 MIN_PAGE_CONF = float(os.environ.get("GOVSHIELD_OCR_MIN_PAGE_CONF", "40"))  # below: block page
 MAX_PIXELS = int(os.environ.get("GOVSHIELD_OCR_MAX_PIXELS", str(40_000_000)))
 MAX_PAGES = int(os.environ.get("GOVSHIELD_OCR_MAX_PAGES", "30"))
@@ -529,15 +530,29 @@ def protect_image_obj(img, mode="redact", vault=None, review=None):
                 if len(v) >= 5:
                     originals.add(v)
 
-    # verification: read the result again, nothing sensitive may remain
-    for kind in PASSES:
-        text = _build_text(_ocr_words(verify_img, kind))
-        if _leftover(text):
-            raise OcrBlocked("sensitive pattern still readable after protection")
-        if originals:
-            flat = _norm(text)
-            if any(v in flat for v in originals):
-                raise OcrBlocked("an original value is still readable after protection")
+    # verification: read the result again, nothing sensitive may remain. If something is still
+    # readable (a second read can group the words differently), cover exactly those words and
+    # check again; only black boxes are ever added, and the page is refused if anything is left
+    # after the last round or if the leftover cannot be located.
+    for attempt in range(REPAIR_ROUNDS + 1):
+        repair = []
+        reason = None
+        for kind in PASSES:
+            lines = _ocr_words(verify_img, kind)
+            text = _build_text(lines)
+            if _leftover(text):
+                reason = reason or "sensitive pattern still readable after protection"
+                ents, _low, _t, _c, _n = _analyze(lines)
+                repair += [w for e in ents for w in e.words]
+            elif originals and any(v in _norm(text) for v in originals):
+                reason = reason or "an original value is still readable after protection"
+        if reason is None:
+            break
+        if attempt == REPAIR_ROUNDS or not repair:
+            raise OcrBlocked(reason)
+        protected = _clean_copy(_paint(protected, repair))
+        verify_img = _clean_copy(_paint(verify_img, repair))
+        types["REPAIRED"] += len(repair)
     return protected, types
 
 

@@ -44,6 +44,44 @@ def _runs(mask, gap):
     return out
 
 
+DECOR_STRONG = int(os.environ.get("GOVSHIELD_OCR_DECOR_STRONG", "60"))
+DECOR_SPAN = float(os.environ.get("GOVSHIELD_OCR_DECOR_SPAN", "0.12"))
+DECOR_FILL = float(os.environ.get("GOVSHIELD_OCR_DECOR_FILL", "0.3"))
+
+
+def _drop_decor(ink, contrast):
+    """Remove background patterns (guilloche, waves, security lines) from the ink map.
+
+    Pattern lines are faint, thin and long. Text that matters is either strong (clear contrast)
+    or, if faint, made of small glyph-sized pieces. So: take the FAINT-ONLY ink (weak ink that is
+    not next to strong ink), cut it into connected pieces, and drop the pieces that are long and
+    thin. Strong ink is never dropped. Without scipy nothing is dropped, so the caller stays on
+    the strict (blocking) side."""
+    try:
+        from scipy import ndimage
+    except Exception:
+        return ink
+    import numpy as np
+    strong = contrast >= DECOR_STRONG
+    near = ndimage.binary_dilation(strong, structure=np.ones((3, 3)), iterations=3)
+    faint = ink & ~near
+    lab, n = ndimage.label(faint, structure=np.ones((3, 3)))
+    if n == 0:
+        return ink
+    H, W = ink.shape
+    limit = DECOR_SPAN * max(H, W)
+    counts = np.bincount(lab.ravel(), minlength=n + 1)
+    out = ink.copy()
+    for i, sl in enumerate(ndimage.find_objects(lab), start=1):
+        if sl is None:
+            continue
+        h = sl[0].stop - sl[0].start
+        w = sl[1].stop - sl[1].start
+        if max(w, h) >= limit and counts[i] < DECOR_FILL * w * h:
+            out[sl][lab[sl] == i] = False
+    return out
+
+
 def find_unread(img, boxes):
     """-> list of (left, top, width, height) in the image's own pixels.
     `boxes` are Word-like objects (left, top, width, height) the OCR did read."""
@@ -59,7 +97,12 @@ def find_unread(img, boxes):
     # halo around thin lines, so rules and underlines stay thin and are not mistaken for text
     mx = np.asarray(sm.filter(ImageFilter.MaxFilter(3)), dtype=np.int16)
     mn = np.asarray(sm.filter(ImageFilter.MinFilter(3)), dtype=np.int16)
-    ink = (mx - mn) >= CONTRAST
+    grad = mx - mn
+    ink = grad >= CONTRAST
+    # strength of the strokes measured on the UNFILTERED picture: the median filter above thins
+    # dark pen strokes, so it must not decide what counts as 'strong'
+    raw = (np.asarray(g.filter(ImageFilter.MaxFilter(3)), dtype=np.int16)
+           - np.asarray(g.filter(ImageFilter.MinFilter(3)), dtype=np.int16))
     H, W = ink.shape
 
     ink[:, ink.mean(axis=0) > 0.5] = False        # page-long vertical lines
@@ -72,6 +115,8 @@ def find_unread(img, boxes):
         x1 = min(W, int((w.left + w.width) * scale) + pad)
         y1 = min(H, int((w.top + w.height) * scale) + pad)
         ink[y0:y1, x0:x1] = False
+
+    ink = _drop_decor(ink, raw)                        # guilloche / wave patterns, long thin curves
 
     regions, area = [], 0
     rows = ink.sum(axis=1) >= max(3, int(0.003 * W))
