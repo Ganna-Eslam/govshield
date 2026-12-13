@@ -33,6 +33,14 @@ value is in the README.
 - **OCR misses.** A picture is read by OCR; a value it misreads and does not flag can stay
   visible. Text the OCR cannot read at all is covered or the picture is refused, but this is
   best effort.
+- **Faces and photos.** The picture engine reads and covers text only. A photo on an ID card or
+  any other picture (a face, a signature, a fingerprint) is not detected and reaches the AI
+  provider as it is. Biometric data is not protected. Do not upload pictures of people that you
+  would not show the provider.
+- **Pages the engine refuses.** A page with a lot of unreadable content, or text that is still
+  readable after covering, is refused, not guessed at. Faint background patterns (guilloche,
+  waves) are ignored, strong unread ink is covered. A scan of several cards on one page can
+  still be refused; upload each side as its own picture.
 - **Malware or another user on the same computer.** The service keeps the token map in memory
   and listens on loopback only, but anything running as the same user can talk to it.
 - **A weak local token.** The shared token between the extension and the service is a
@@ -55,6 +63,7 @@ value is in the README.
 - Aligning the picture rules with the text rules for every type (date of birth in a picture is
   a black box today).
 - A real token per device instead of the shared placeholder.
+- Covering large photo regions (faces) on pictures, with one compact black box.
 - claude.ai and other sites.
 
 ## Decisions
