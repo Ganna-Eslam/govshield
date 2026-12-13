@@ -2,6 +2,7 @@
 File masking / de-masking for CSV and XLSX.
 """
 import csv
+import functools
 import io
 import json
 import os
@@ -200,9 +201,16 @@ def _to_text(v):
     return None  # dates etc. are left untouched
 
 
+@functools.lru_cache(maxsize=8192)
+def _free_text_dets(text):
+    """Detections for one piece of text. They depend only on the text, so a value that repeats in a
+    table (a department, a job title) is analysed once: the NER models are slow on a CPU."""
+    return tuple(_resolve(detect(text) + find_addresses(text), text))
+
+
 def mask_free_text(text, vault, where="cell"):
     """Mask sensitive spans inside free text. Returns (new_text, [types])."""
-    dets = _resolve(detect(text) + find_addresses(text), text)
+    dets = list(_free_text_dets(text))
     if not dets:
         return text, []
     local, out, chk = {}, text, text

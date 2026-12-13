@@ -22,6 +22,7 @@ a module called `pipeline` at the repo root that clashes with
 privacy-engine/pipeline.py, and the local service already imports the latter, so
 the text decoding and the PDF rebuild below are self-contained on purpose.
 """
+import codecs
 import hashlib
 import hmac
 import html
@@ -165,12 +166,21 @@ def _looks_like_text(raw: bytes) -> bool:
     if not sample:
         return True
     try:
-        sample.decode("utf-8")
+        # A cut in the middle of a multi-byte character at the end of the sample is not an error.
+        text = codecs.getincrementaldecoder("utf-8")().decode(sample, final=False)
     except UnicodeDecodeError:
-        try:
-            sample.decode("cp1256")
-        except UnicodeDecodeError:
-            return False
+        text = None
+    if text is not None:
+        # Valid UTF-8: judge the characters, not the bytes. Arabic letters are two bytes and many of
+        # those bytes are below 0xA0, so a byte count wrongly calls an Arabic file "not text".
+        if not text:
+            return True
+        ok = sum(1 for ch in text if ch.isprintable() or ch in "\t\r\n" or ch == "\ufeff")
+        return (ok / len(text)) >= 0.95
+    try:
+        sample.decode("cp1256")
+    except UnicodeDecodeError:
+        return False
     printable = sum(1 for b in sample if 32 <= b < 127 or b >= 160 or b in (9, 10, 13))
     return (printable / len(sample)) >= 0.95
 
