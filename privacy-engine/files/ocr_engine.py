@@ -458,7 +458,7 @@ def _norm(s):
     return re.sub(r"[\W_]+", "", s.lower())
 
 
-def protect_image_obj(img, mode="redact", vault=None, review=None):
+def _protect_image_core(img, mode="redact", vault=None, review=None, max_unread=None):
     """Protect one PIL image. Returns (protected image, Counter of types).
     In token mode `vault` collects the token -> value mapping; if `review` is a list, a crop of the
     ORIGINAL pixels of every tokenised item is appended (in memory only) so a person can check
@@ -486,7 +486,7 @@ def protect_image_obj(img, mode="redact", vault=None, review=None):
 
     # text-like ink that no OCR pass read: cover it (we cannot know what it says)
     read_words = [w for lines, _e, _l in passes for ln in lines for w in ln]
-    found = ocr_ink.find_unread(img, read_words)
+    found = ocr_ink.find_unread(img, read_words, max_unread)
     if found is None:
         raise OcrBlocked("too much unreadable content (cannot verify)")
     if found and ocr_ink.MODE == "block":
@@ -556,6 +556,61 @@ def protect_image_obj(img, mode="redact", vault=None, review=None):
     return protected, types
 
 
+# Pages refused for these reasons are tried again on a cleaned copy (see id_card.py).
+_RETRY_REASONS = ("too much unreadable content (cannot verify)", "text too unclear to verify",
+                  "sensitive pattern still readable after protection",
+                  "an original value is still readable after protection",
+                  "no readable text found (cannot verify)")
+
+
+def protect_image_obj(img, mode="redact", vault=None, review=None):
+    """Protect one PIL image (see _protect_image_core). ID cards and other pictures with patterns,
+    noise or a portrait are cleaned first (id_card.clean_card): in "auto" mode only when the plain
+    picture is refused, so ordinary pictures are never touched. The cleaned copy is what is read,
+    masked and returned; the original background and portrait never leave. A failed attempt leaves
+    nothing in the vault or in `review`."""
+    import id_card
+    if id_card.MODE == "off":
+        return _protect_image_core(img, mode, vault, review)
+
+    def attempt(image, max_unread=None):
+        v = vault.clone() if vault is not None else None
+        rv = [] if review is not None else None
+        out = _protect_image_core(image, mode, v, rv, max_unread)
+        if vault is not None:
+            vault.adopt(v)
+        if review is not None:
+            review.extend(rv)
+        return out
+
+    if id_card.MODE == "always":
+        return attempt(id_card.clean_card(img), id_card.MAX_UNREAD)
+    cleaned, portraits = id_card.clean_card(img, want_photos=True)
+    if portraits:                            # a card or badge with a photo: the clean copy first
+        try:
+            return attempt(cleaned, id_card.MAX_UNREAD)
+        except OcrBlocked as clean_fail:
+            # the clean copy could not be verified: protect the plain picture instead and cover
+            # the portraits on the result; if that fails too, report why and send nothing
+            try:
+                protected, types = attempt(img)
+            except OcrBlocked:
+                raise clean_fail
+            draw = ImageDraw.Draw(protected)
+            for x0, y0, x1, y1 in portraits:
+                draw.rectangle([x0, y0, x1, y1], fill=id_card.GREY)
+            return protected, types
+    try:
+        return attempt(img)
+    except OcrBlocked as first:
+        if str(first) not in _RETRY_REASONS:
+            raise
+        try:
+            return attempt(cleaned, id_card.MAX_UNREAD)
+        except OcrBlocked:
+            raise first                      # report the plain reason, not the retry's
+
+
 # ---------------------------------------------------------------- files
 def _save_image(img, dst):
     ext = os.path.splitext(dst)[1].lower()
@@ -570,6 +625,16 @@ def _save_image(img, dst):
 
 
 def _pdf_pages(src):
+    """Yield (picture, width in points, height in points) for every page.
+    pypdfium2 (permissive licence) when it is installed, else PyMuPDF."""
+    import pdf_backend
+    if pdf_backend.have_pdfium():
+        try:
+            for item in pdf_backend.render_pages(src, PDF_DPI, MAX_PAGES, MAX_PIXELS):
+                yield item
+        except pdf_backend.PdfError as exc:
+            raise OcrBlocked(str(exc))
+        return
     import pymupdf
     try:
         doc = pymupdf.open(src)
@@ -593,6 +658,9 @@ def _pdf_pages(src):
 
 
 def _protect_pdf(src, dst, mode, vault, review=None):
+    import pdf_backend
+    if pdf_backend.have_pdfium():
+        return _protect_pdf_pdfium(src, dst, mode, vault, review)
     import pymupdf
     out = pymupdf.open()
     stats = Counter()
@@ -613,6 +681,22 @@ def _protect_pdf(src, dst, mode, vault, review=None):
         out.save(dst, garbage=4, deflate=True)
     finally:
         out.close()
+    return stats
+
+
+def _protect_pdf_pdfium(src, dst, mode, vault, review=None):
+    """Same result without PyMuPDF: pages rendered by pypdfium2, written back by Pillow."""
+    import pdf_backend
+    stats, pages = Counter(), []
+    for n, (img, _w_pt, _h_pt) in enumerate(_pdf_pages(src), 1):
+        page_review = [] if review is not None else None
+        protected, types = protect_image_obj(img, mode, vault, page_review)
+        if review is not None:
+            review.extend(dict(r, page=n) for r in page_review)
+        for t, c in types.items():
+            stats[(f"p{n}", "image", t)] += c
+        pages.append(protected)
+    pdf_backend.images_to_pdf(pages, dst, PDF_DPI)
     return stats
 
 

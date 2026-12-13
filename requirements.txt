@@ -7,6 +7,9 @@ cryptography
 # OCR for images and scanned PDFs (privacy-engine/files/ocr_engine.py)
 pytesseract
 Pillow
+pypdfium2            # PDF pages -> pictures (BSD/Apache); used when PyMuPDF is absent or not wanted
+# PyMuPDF is AGPL-licensed: optional. Leave it out of a build you hand to other people;
+# without it every PDF is read from its pixels (GOVSHIELD_NO_PYMUPDF=1 does the same with it installed).
 PyMuPDF>=1.24.10
 
 # Omnia pipeline API (api/, guards/, processors/)

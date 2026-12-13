@@ -82,7 +82,39 @@ def _drop_decor(ink, contrast):
     return out
 
 
-def find_unread(img, boxes):
+PHOTO_MIN = float(os.environ.get("GOVSHIELD_OCR_PHOTO_MIN_AREA", "0.015"))
+
+
+def _photo_blobs(ink):
+    """Big dense compact blobs of ink (a portrait, a stamp, a hologram): one box each.
+
+    Row/column grouping would stretch such a blob into a band across the whole page. Returns
+    [(x0, y0, x1, y1)] and clears those places from `ink`. Without scipy: nothing, the old path."""
+    try:
+        from scipy import ndimage
+    except Exception:
+        return []
+    import numpy as np
+    H, W = ink.shape
+    k = max(7, int(0.012 * max(H, W)))
+    dense = ndimage.uniform_filter(ink.astype(np.float32), size=k) >= 0.5
+    dense = ndimage.binary_opening(dense, structure=np.ones((3, 3)), iterations=2)
+    lab, n = ndimage.label(dense)
+    out = []
+    for i, sl in enumerate(ndimage.find_objects(lab), start=1):
+        if sl is None:
+            continue
+        h = sl[0].stop - sl[0].start
+        w = sl[1].stop - sl[1].start
+        if w * h < PHOTO_MIN * W * H or min(w, h) < 0.08 * min(W, H):
+            continue
+        out.append((sl[1].start, sl[0].start, sl[1].stop, sl[0].stop))
+    for x0, y0, x1, y1 in out:
+        ink[y0:y1, x0:x1] = False
+    return out
+
+
+def find_unread(img, boxes, max_area=None):
     """-> list of (left, top, width, height) in the image's own pixels.
     `boxes` are Word-like objects (left, top, width, height) the OCR did read."""
     if MODE == "off":
@@ -116,9 +148,13 @@ def find_unread(img, boxes):
         y1 = min(H, int((w.top + w.height) * scale) + pad)
         ink[y0:y1, x0:x1] = False
 
+    photos = _photo_blobs(ink)                    # portraits, stamps: one box each, before the pattern filter
     ink = _drop_decor(ink, raw)                        # guilloche / wave patterns, long thin curves
 
     regions, area = [], 0
+    for x0, y0, x1, y1 in photos:
+        regions.append((int(x0 / scale), int(y0 / scale), int((x1 - x0) / scale) + 1, int((y1 - y0) / scale) + 1))
+        area += (x1 - x0) * (y1 - y0)
     rows = ink.sum(axis=1) >= max(3, int(0.003 * W))
     for r0, r1 in _runs(rows, 3):
         h = r1 - r0 + 1
@@ -136,6 +172,6 @@ def find_unread(img, boxes):
             area += w_ * h
     if regions and MODE == "block":
         return regions
-    if area > MAX_AREA * W * H:
+    if area > (MAX_AREA if max_area is None else max_area) * W * H:
         return None                               # too much to guess at: caller blocks
     return regions

@@ -40,3 +40,18 @@ def test_unread_strong_text_on_waves_is_still_covered():
     found = ocr_ink.find_unread(im, [])
     assert found
     assert any(x <= 320 and x + w >= 600 and y <= 420 <= y + h for x, y, w, h in found)
+
+
+def test_noisy_photo_is_one_box_not_a_page_wide_band():
+    import random
+    rnd = random.Random(5)
+    im = _waves()
+    px = im.load()
+    for x in range(60, 360):
+        for y in range(180, 480):
+            v = 140 + rnd.randrange(-60, 60)
+            px[x, y] = (v, v - 6, v - 12)
+    found = ocr_ink.find_unread(im, [])
+    assert found is not None
+    assert any(x <= 110 and x + w >= 310 and y <= 230 and y + h >= 430 for x, y, w, h in found)
+    assert all(w < 0.6 * 1400 for _, _, w, _ in found)   # no band across the page
