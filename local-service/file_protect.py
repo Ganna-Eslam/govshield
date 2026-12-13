@@ -701,6 +701,20 @@ class NeedsOcr(Exception):
 
 def _pdf_pages_text(raw: bytes):
     """Per-page text, page count, and whether this PDF needs the OCR path."""
+    import pdf_backend
+
+    if not pdf_backend.have_pymupdf():
+        # A build without PyMuPDF (it is AGPL): every PDF is read from its pixels.
+        try:
+            pages = pdf_backend.page_count(raw)
+        except pdf_backend.PdfError as exc:
+            if "encrypted" in str(exc):
+                raise Blocked("this PDF is password-protected, so GovShield cannot read it")
+            raise Blocked("the PDF could not be opened, so it was not sent")
+        if pages > MAX_PDF_PAGES:
+            raise Blocked("this PDF has %d pages and the limit is %d" % (pages, MAX_PDF_PAGES))
+        return [""] * pages, pages, True
+
     import pymupdf
 
     try:

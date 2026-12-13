@@ -533,12 +533,18 @@ def test_unread_ink(tmp):
     big.save(src2)
     # Either outcome is safe: refused (with nothing left on disk), or covered. Which one happens depends
     # on how many junk words this Tesseract build returns for scribbles, so the test must not assume one.
+    import id_card
+    old_clean = id_card.MODE
+    id_card.MODE = "off"      # this checks the unread-ink cover itself; id_card has its own tests
     try:
-        protect_file(src2, out2)
-    except OcrBlocked:
-        assert not os.path.exists(out2), "refused but an output file was left behind"
-    else:
-        assert float(np.asarray(Image.open(out2).convert("L"))[360:690, 30:1150].mean()) < 120
+        try:
+            protect_file(src2, out2)
+        except OcrBlocked:
+            assert not os.path.exists(out2), "refused but an output file was left behind"
+        else:
+            assert float(np.asarray(Image.open(out2).convert("L"))[360:690, 30:1150].mean()) < 120
+    finally:
+        id_card.MODE = old_clean
     print("  unread ink: faint text covered (and left visible when the check is off), "
           "no false positives on ordinary/table pages, big unread area refused")
 
