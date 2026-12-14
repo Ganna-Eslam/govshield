@@ -61,6 +61,69 @@ FATHER_WORDS = {norm_ar(w) for w in FATHER_WORDS_RAW.split()}
 WORD = re.compile(r"[\u0621-\u064A]+")
 
 
+# ---------------------------------------------------------------- Latin-script names
+# Egyptian and Arab first names written in English letters ("omnia magdy", "Ahmed Hassan"). The English
+# NER model needs capital letters and a sentence around the name, so a lowercase name typed in a chat
+# message slips past it. This list catches them regardless of case.
+LATIN_FIRST_RAW = """
+mohamed muhammad mohammed mohamad mohammad mahmoud mahmood mostafa mustafa moustafa ahmed ahmad ahmet
+ali omar omer amr amro youssef yousef yusuf youssif ibrahim ibrahem ismail ismael khaled khalid hassan
+hasan hussein hussain hosny hossam hossem tarek tarik karim kareem yasser yaser hesham hisham ayman
+sameh samih wael islam said saeed salah salah-eldin reda rida maged majed magdy magdi mohsen ramy rami
+sherif sherief amir ameer ziad ziyad marwan haitham haytham sayed sayyed fathy fathi gamal jamal nabil
+adel adil maher mamdouh mamdooh taha hamdy hamdi hazem mina mena michael mark george peter fady fadi
+bishoy kirollos kyrillos moaz moataz moemen mo'men akram anas bilal hatem refaat shady sabry essam
+ghanem fahd louay mohannad hany hani wesam osama usama hamada hamza nasser naser abdelrahman abdallah
+abdullah abdelaziz abdelfattah abdelhamid abdelmoneim abdelnasser abdelkader abdelhady abdelaal
+fatma fatima fatimah mariam maryam mona mouna sara sarah nour noor heba hiba iman eman aya haya hoda
+huda doaa dua rana rahma salma nadia nadya amal dalia dalya amira shaimaa shaymaa shimaa nouran nourhan
+reham riham jannah janna yasmin yasmine yasmeen menna manna nada hend hind samar salwa aida ayda naglaa
+omnia omneya omnya yara laila layla leila lina rawan joudy jody malak ghada ghadeer hanan hanaa heba
+marwa mervat mirna mirette nermeen nirmeen noha nehal nancy rasha reem rowan sahar samah samia sawsan
+shahd shereen sherine suzan suzanne tasneem walaa yomna zeinab zainab zeina
+"""
+LATIN_AMBIGUOUS_RAW = "nour noor mina mena mark may mai nada hope adam rana yara lina malak mo"
+LATIN_FIRST = {w.lower() for w in LATIN_FIRST_RAW.split()}
+LATIN_AMBIGUOUS = {w.lower() for w in LATIN_AMBIGUOUS_RAW.split()}
+LATIN_TITLES = {"mr", "mrs", "ms", "miss", "dr", "eng", "prof", "mister", "madam", "name", "named", "called"}
+LATIN_WORD = re.compile(r"(?<![\w@.\-/])([A-Za-z][A-Za-z'\-]{1,24})(?![\w@]|\.\w)")
+
+
+def find_latin_names(text):
+    """[(start, end, confidence)] for names typed in English letters, any case. A name is a known
+    first name, followed by up to two more known names or Capitalised words. A known name alone is
+    protected too (strict mode), unless it is also an ordinary word."""
+    words = [(m.start(), m.end(), m.group(1)) for m in LATIN_WORD.finditer(text)]
+    out, i = [], 0
+    while i < len(words):
+        s, e, w = words[i]
+        lw = w.lower().strip("'-")
+        if lw not in LATIN_FIRST:
+            i += 1
+            continue
+        j = i
+        while j + 1 < len(words) and j - i < 2 and text[words[j][1]:words[j + 1][0]] == " ":
+            nw = words[j + 1][2]
+            if nw.lower().strip("'-") in LATIN_FIRST or (nw[0].isupper() and nw[1:].islower() and len(nw) > 2):
+                j += 1
+            else:
+                break
+        multi = j > i
+        titled = i > 0 and words[i - 1][2].lower() in LATIN_TITLES and text[words[i - 1][1]:s].strip(" :.") == ""
+        if multi or titled:
+            conf = 0.85
+        elif STRICT_NAMES and lw not in LATIN_AMBIGUOUS:
+            conf = 0.6
+        elif STRICT_NAMES and AMBIGUOUS_MODE == "strict":
+            conf = 0.5
+        else:
+            conf = None
+        if conf is not None:
+            out.append((s, words[j][1], conf))
+        i = j + 1
+    return out
+
+
 def _adjacent(text, a_end, b_start):
     return text[a_end:b_start].strip() == ""
 
@@ -140,4 +203,6 @@ class NameRecognizer(Recognizer):
                 i = j + 1
             else:
                 i += 1
+        for a, b, conf in find_latin_names(text):
+            results.append(Detection("PERSON", a, b, text[a:b], conf, "dictionary"))
         return results

@@ -145,9 +145,12 @@ class NerRecognizer(Recognizer):
         if self.only_if and not self.only_if.search(text):
             return []
         nlp = _get_pipe(self.model_name)  # لو فشل التحميل/التثبيت بيرمي Exception فالـpipeline تعمل Block
+        return self._run(nlp, text, text, 1.0)
+
+    def _run(self, nlp, scan, original, factor):
         out = []
-        for s, e in _chunks(text):
-            piece = text[s:e]
+        for s, e in _chunks(scan):
+            piece = scan[s:e]
             if not piece.strip():
                 continue
             for ent in nlp(piece):
@@ -157,7 +160,7 @@ class NerRecognizer(Recognizer):
                 if ent["score"] < MIN_SCORE:
                     continue
                 a, b = s + ent["start"], s + ent["end"]
-                if len(text[a:b].strip()) < MIN_CHARS:
+                if len(original[a:b].strip()) < MIN_CHARS:
                     continue
-                out.append(Detection("PERSON", a, b, text[a:b], float(ent["score"]), self.source))
+                out.append(Detection("PERSON", a, b, original[a:b], float(ent["score"]) * factor, self.source))
         return out
