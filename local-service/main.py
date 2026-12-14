@@ -6,7 +6,7 @@ import threading
 import time
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI, File, Form, Header, HTTPException, UploadFile
+from fastapi import FastAPI, File, Form, Header, HTTPException, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
@@ -93,6 +93,14 @@ class RestoreRequest(BaseModel):
     text: str = Field(max_length=50000)
 
 
+# Pairing: the extension asks for the token itself, so nobody has to copy it. The browser sets the
+# Origin header of an extension and a web page cannot forge it, so only the listed extension IDs get
+# the token. Add the Chrome Web Store ID with GOVSHIELD_EXTENSION_IDS (comma separated).
+DEV_EXTENSION_ID = "aiciifikkfcecnipcpccckgbgffijjip"
+EXTENSION_IDS = {i.strip() for i in os.environ.get(
+    "GOVSHIELD_EXTENSION_IDS", DEV_EXTENSION_ID).split(",") if i.strip()}
+
+
 def check_token(token: str | None):
     if not token or not secrets.compare_digest(token, TOKEN):
         raise HTTPException(status_code=401, detail="unauthorized")
@@ -125,6 +133,17 @@ def _acquire(client_id: str):
         pid = pipeline.new_session(ttl_seconds=SESSION_TTL)
         SESSIONS[client_id] = {"pid": pid, "last": now}
         return pid, True
+
+
+@app.post("/api/v1/pair")
+def pair(request: Request):
+    """Give the token to our own Chrome extension. A web page, another extension or a request with a
+    different Host (DNS rebinding) is refused."""
+    origin = request.headers.get("origin", "")
+    host = request.headers.get("host", "").rsplit(":", 1)[0].lower()
+    if host not in ("127.0.0.1", "localhost") or origin not in {"chrome-extension://" + i for i in EXTENSION_IDS}:
+        raise HTTPException(status_code=403, detail="forbidden")
+    return {"token": TOKEN}
 
 
 @app.get("/api/v1/health")

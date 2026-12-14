@@ -7,7 +7,7 @@ const statusLine = document.querySelector("#status");
 async function setup() {
   await chrome.storage.local.setAccessLevel({ accessLevel: "TRUSTED_CONTEXTS" });
   const saved = (await chrome.storage.local.get(TOKEN_KEY))[TOKEN_KEY];
-  statusLine.textContent = saved ? "فيه كود محفوظ. ممكن تلصق كود جديد لو الكود اتغير." : "مفيش كود محفوظ لسه.";
+  statusLine.textContent = saved ? "فيه كود محفوظ (الإضافة بتاخده لوحدها من GovShield). اللصق اختياري." : "مفيش كود لسه. شغّل GovShield والإضافة هتاخده لوحدها، أو الصقه هنا.";
   save.disabled = false;
 }
 
