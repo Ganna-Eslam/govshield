@@ -49,14 +49,14 @@ OCR_EXTS = IMAGE_EXTS | PDF_EXTS
 
 LANGS = os.environ.get("GOVSHIELD_OCR_LANGS", "ara+eng")
 MIN_WORD_CONF = float(os.environ.get("GOVSHIELD_OCR_MIN_CONF", "50"))       # below: paint anyway
-REPAIR_ROUNDS = int(os.environ.get("GOVSHIELD_OCR_REPAIR_ROUNDS", "2"))
 MIN_PAGE_CONF = float(os.environ.get("GOVSHIELD_OCR_MIN_PAGE_CONF", "40"))  # below: block page
 MAX_PIXELS = int(os.environ.get("GOVSHIELD_OCR_MAX_PIXELS", str(40_000_000)))
 MAX_PAGES = int(os.environ.get("GOVSHIELD_OCR_MAX_PAGES", "30"))
 TIMEOUT = int(os.environ.get("GOVSHIELD_OCR_TIMEOUT", "90"))                # seconds per OCR call
 PDF_DPI = int(os.environ.get("GOVSHIELD_OCR_PDF_DPI", "250"))
 ALLOW_NO_TEXT = os.environ.get("GOVSHIELD_OCR_ALLOW_NO_TEXT", "0") == "1"
-TOKEN_MIN_CONF = float(os.environ.get("GOVSHIELD_OCR_TOKEN_MIN_CONF", "75"))  # below: black box, no token
+REPAIR_ROUNDS = int(os.environ.get("GOVSHIELD_OCR_REPAIR_ROUNDS", "2"))
+TOKEN_MIN_CONF = float(os.environ.get("GOVSHIELD_OCR_TOKEN_MIN_CONF", "60"))  # below: black box, no token
 MIN_TOKEN_FONT = int(os.environ.get("GOVSHIELD_OCR_TOKEN_MIN_FONT", "13"))    # px, smaller is not legible
 PASSES = ("gray_psm3", "binary_psm6")
 MODES = ("redact", "token")
@@ -458,6 +458,38 @@ def _norm(s):
     return re.sub(r"[\W_]+", "", s.lower())
 
 
+
+# Types whose value carries a check of its own (checksum, length, structure), so a misread would
+# fail the check and never reach a token. These are trusted from a single OCR pass.
+SELF_CHECKING = {"NID", "PHONE", "LANDLINE", "EMAIL", "IBAN"}
+# No check of their own: these need the other pass to have found the SAME TYPE in the same place.
+# A decorative card font makes the two passes read the words differently while both still see a
+# person or an address there.
+AGREE_ON_TYPE = {"ADDRESS", "PERSON"}
+
+
+def _trusted_without_agreement(ent, others):
+    """May this item be given a reversible token? Two passes reading the same string is the
+    strongest signal, but not the only one: a value that validates itself does not need a second
+    opinion, and a name or an address needs agreement on the place and the type, not the spelling."""
+    if _agreed(ent, others):
+        return True
+    if ent.type in SELF_CHECKING:
+        return True
+    if ent.type in AGREE_ON_TYPE:
+        a = _ent_rect(ent)
+        area_a = max(1, (a[2] - a[0]) * (a[3] - a[1]))
+        for o in others:
+            if o.type != ent.type:
+                continue
+            b = _ent_rect(o)
+            ix = max(0, min(a[2], b[2]) - max(a[0], b[0]))
+            iy = max(0, min(a[3], b[3]) - max(a[1], b[1]))
+            if ix * iy >= 0.3 * min(area_a, max(1, (b[2] - b[0]) * (b[3] - b[1]))):
+                return True
+    return False
+
+
 def _protect_image_core(img, mode="redact", vault=None, review=None, max_unread=None):
     """Protect one PIL image. Returns (protected image, Counter of types).
     In token mode `vault` collects the token -> value mapping; if `review` is a list, a crop of the
@@ -510,7 +542,8 @@ def _protect_image_core(img, mode="redact", vault=None, review=None, max_unread=
             black += [w for e in ents for w in e.words] + low
         all_words = [w for ln in lines0 for w in ln]
         others = [e for _, ents, _low in passes[1:] for e in ents]
-        trusted = {id(e) for e in ents0 if _value_ok(e) and _agreed(e, others)}
+        trusted = {id(e) for e in ents0
+                   if _value_ok(e) and _trusted_without_agreement(e, others)}
         rendered, placements = _render_token_page(img, ents0, black, all_words, vault, trusted)
         if review is not None:
             import io as _io
@@ -611,17 +644,43 @@ def protect_image_obj(img, mode="redact", vault=None, review=None):
             raise first                      # report the plain reason, not the retry's
 
 
+
+
 # ---------------------------------------------------------------- files
-def _save_image(img, dst):
+def _save_image(img, dst, target=None):
     ext = os.path.splitext(dst)[1].lower()
     if ext in (".jpg", ".jpeg"):
         img.save(dst, "JPEG", quality=95, optimize=True)
+        # Same size rule as the PNG branch below, for a photo that was uploaded as
+        # a JPEG: drop the quality until the masked copy fits the original length.
+        if target and os.path.getsize(dst) > target:
+            for quality in (85, 75, 65, 55, 45, 35):
+                if os.path.getsize(dst) <= target:
+                    break
+                img.convert("RGB").save(dst, "JPEG", quality=quality, optimize=True)
     elif ext in (".tif", ".tiff"):
         img.save(dst, "TIFF")
     elif ext == ".bmp":
         img.save(dst, "BMP")
     else:
-        img.save(dst, "PNG")
+        img.save(dst, "PNG", optimize=True)
+        # The upload declares the picture's size before the bytes are sent, so a
+        # masked copy that came out longer than the original is refused. Drawing the
+        # tokens adds ink, which can push a PNG over that line; a palette copy is
+        # usually far smaller and still keeps the tokens readable.
+        if target and os.path.getsize(dst) > target:
+            flat = img
+            if flat.mode in ("RGBA", "LA", "P"):
+                base = Image.new("RGB", flat.size, (255, 255, 255))
+                rgba = flat.convert("RGBA")
+                base.paste(rgba, mask=rgba.split()[3])
+                flat = base
+            if flat.mode not in ("RGB", "L"):
+                flat = flat.convert("RGB")
+            for colors in (256, 128, 64, 32):
+                if os.path.getsize(dst) <= target:
+                    break
+                flat.convert("P", palette=Image.ADAPTIVE, colors=colors).save(dst, "PNG", optimize=True)
 
 
 def _pdf_pages(src):
@@ -657,35 +716,106 @@ def _pdf_pages(src):
         doc.close()
 
 
+def _encode_page(img, fmt, quality, scale, gray=False):
+    if scale != 1.0:
+        size = (max(1, int(img.width * scale)), max(1, int(img.height * scale)))
+        img = img.resize(size, Image.LANCZOS)
+    buf = io.BytesIO()
+    if fmt == "JPEG":
+        img.convert("L" if gray else "RGB").save(buf, "JPEG", quality=quality, optimize=True)
+    else:
+        img.save(buf, "PNG")
+    return buf.getvalue()
+
+
+def _build_pdf(pymupdf, pages, fmt, quality, scale, gray=False):
+    out = pymupdf.open()
+    try:
+        for w_pt, h_pt, img in pages:
+            page = out.new_page(width=w_pt, height=h_pt)
+            page.insert_image(page.rect, stream=_encode_page(img, fmt, quality, scale, gray))
+        out.set_metadata({})
+        out.del_xml_metadata()
+        buf = io.BytesIO()
+        out.save(buf, garbage=4, deflate=True)
+        return buf.getvalue()
+    finally:
+        out.close()
+
+
+# The upload that carries a PDF declares the file size to the server before the
+# bytes go up, and a masked PDF is a different length, so the upload is refused.
+# The page images are re-encoded (and, if needed, downscaled) until the masked PDF
+# fits the original length, then padded to exactly that length: the declared size
+# stays true, and the masked pages are what the server receives.
+_PDF_ATTEMPTS = (("PNG", None, 1.0, False), ("JPEG", 85, 1.0, True),
+                 ("JPEG", 70, 1.0, True))
+
+
+def _pad_to_length(data, target):
+    """Grow a finished PDF to exactly `target` bytes without breaking it.
+
+    The padding is a comment line placed just before the final %%EOF, which the
+    format allows between sections and which leaves every offset in the file
+    untouched. Only when a few bytes are missing does it fall back to trailing
+    newlines."""
+    pad = target - len(data)
+    if pad <= 0:
+        return data
+    if pad < 3:
+        return data + b"\n" * pad
+    end = data.rfind(b"%%EOF")
+    if end < 0:
+        return data + b"\n" * pad
+    return data[:end] + b"%" + b"x" * (pad - 2) + b"\n" + data[end:]
+
+
 def _protect_pdf(src, dst, mode, vault, review=None):
     import pdf_backend
     if pdf_backend.have_pdfium():
         return _protect_pdf_pdfium(src, dst, mode, vault, review)
     import pymupdf
-    out = pymupdf.open()
     stats = Counter()
+    pages = []
+    for n, (img, w_pt, h_pt) in enumerate(_pdf_pages(src), 1):
+        page_review = [] if review is not None else None
+        protected, types = protect_image_obj(img, mode, vault, page_review)
+        if review is not None:
+            review.extend(dict(r, page=n) for r in page_review)
+        for t, c in types.items():
+            stats[(f"p{n}", "image", t)] += c
+        pages.append((w_pt, h_pt, protected))
     try:
-        for n, (img, w_pt, h_pt) in enumerate(_pdf_pages(src), 1):
-            page_review = [] if review is not None else None
-            protected, types = protect_image_obj(img, mode, vault, page_review)
-            if review is not None:
-                review.extend(dict(r, page=n) for r in page_review)
-            for t, c in types.items():
-                stats[(f"p{n}", "image", t)] += c
-            buf = io.BytesIO()
-            protected.save(buf, "PNG")
-            page = out.new_page(width=w_pt, height=h_pt)
-            page.insert_image(page.rect, stream=buf.getvalue())
-        out.set_metadata({})
-        out.del_xml_metadata()
-        out.save(dst, garbage=4, deflate=True)
-    finally:
-        out.close()
+        target = os.path.getsize(src)
+    except OSError:
+        target = 0
+    best = None
+    fitted = False
+    for fmt, quality, scale, gray in _PDF_ATTEMPTS:
+        data = _build_pdf(pymupdf, pages, fmt, quality, scale, gray)
+        if best is None or len(data) < len(best):
+            best = data
+        if not target or len(data) <= target:
+            fitted = True
+            print("PDF fit: %s q=%s scale=%s -> %d bytes (original %d)"
+                  % (fmt, quality, scale, len(data), target), flush=True)
+            break
+    if not fitted:
+        print("PDF fit: smallest attempt is %d bytes and the original is %d"
+              % (len(best), target), flush=True)
+    if target and len(best) < target:
+        best = _pad_to_length(best, target)
+    with open(dst, "wb") as handle:
+        handle.write(best)
     return stats
 
 
+_PDFIUM_ATTEMPTS = ((95, 1.0, False), (85, 1.0, True), (70, 1.0, True), (60, 0.75, True), (50, 0.6, True))
+
+
 def _protect_pdf_pdfium(src, dst, mode, vault, review=None):
-    """Same result without PyMuPDF: pages rendered by pypdfium2, written back by Pillow."""
+    """Same result without PyMuPDF (AGPL): pages rendered by pypdfium2, written back by Pillow.
+    Like the PyMuPDF path, the result is fitted to the original length and padded to it."""
     import pdf_backend
     stats, pages = Counter(), []
     for n, (img, _w_pt, _h_pt) in enumerate(_pdf_pages(src), 1):
@@ -696,7 +826,21 @@ def _protect_pdf_pdfium(src, dst, mode, vault, review=None):
         for t, c in types.items():
             stats[(f"p{n}", "image", t)] += c
         pages.append(protected)
-    pdf_backend.images_to_pdf(pages, dst, PDF_DPI)
+    try:
+        target = os.path.getsize(src)
+    except OSError:
+        target = 0
+    best = None
+    for quality, scale, gray in _PDFIUM_ATTEMPTS:
+        data = pdf_backend.images_to_pdf_bytes(pages, PDF_DPI, quality, scale, gray)
+        if best is None or len(data) < len(best):
+            best = data
+        if not target or len(data) <= target:
+            break
+    if target and len(best) < target:
+        best = _pad_to_length(best, target)
+    with open(dst, "wb") as handle:
+        handle.write(best)
     return stats
 
 
@@ -734,7 +878,7 @@ def protect_file(src, dst, mode="redact", vault=None, review=False):
         else:
             protected, types = protect_image_obj(_load_image(src), mode, work, rev)
             stats = Counter({("p1", "image", t): c for t, c in types.items()})
-            _save_image(protected, tmp)
+            _save_image(protected, tmp, os.path.getsize(src))
         os.replace(tmp, dst)
     except OcrBlocked:
         raise

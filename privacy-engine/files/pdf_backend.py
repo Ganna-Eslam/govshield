@@ -100,3 +100,20 @@ def images_to_pdf(images, dst, dpi):
         raise PdfError("no pages")
     pics[0].save(dst, "PDF", save_all=True, append_images=pics[1:], resolution=float(dpi),
                  quality=95, title="", author="", subject="", keywords="", creator="", producer="")
+
+
+def images_to_pdf_bytes(images, dpi, quality=95, scale=1.0, gray=False):
+    """Like images_to_pdf but returns the bytes, with a quality/scale/grayscale knob so a result can be
+    fitted to a size budget."""
+    import io
+    pics = []
+    for im in images:
+        if scale != 1.0:
+            im = im.resize((max(1, int(im.width * scale)), max(1, int(im.height * scale))))
+        pics.append(im.convert("L" if gray else "RGB"))
+    if not pics:
+        raise PdfError("no pages")
+    buf = io.BytesIO()
+    pics[0].save(buf, "PDF", save_all=True, append_images=pics[1:], resolution=float(dpi) * scale,
+                 quality=int(quality), title="", author="", subject="", keywords="", creator="", producer="")
+    return buf.getvalue()

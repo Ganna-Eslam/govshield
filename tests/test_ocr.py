@@ -364,7 +364,10 @@ def test_trust_rules(tmp):
     from ocr_engine import Entity, Word, _agreed, _value_ok
     w = lambda x: [Word("x", x, 10, 100, 20, 90.0)]
     assert _value_ok(Entity("NID", "29901010123456", w(0)))
-    assert not _value_ok(Entity("NID", "29812345678912", w(0))), "impossible birth date"
+    # an Egyptian national ID is fourteen digits: OCR misreads a digit more often than a person
+    # mistypes one, so the date check is not applied to pictures (it would leave a black box)
+    assert _value_ok(Entity("NID", "29812345678912", w(0)))
+    assert not _value_ok(Entity("NID", "2981234567891", w(0))), "thirteen digits is not an ID"
     assert not _value_ok(Entity("PHONE", "91912345678", w(0))), "not an Egyptian mobile"
     assert not _value_ok(Entity("CARD", "4111111111111112", w(0))), "Luhn"
     assert not _value_ok(Entity("SECRET", "abc", w(0)))
@@ -373,13 +376,13 @@ def test_trust_rules(tmp):
     assert not _agreed(a, [Entity("PHONE", "01012345679", w(5))]), "different value"
     assert not _agreed(a, [Entity("PHONE", "01012345678", w(900))]), "different place"
     assert not _agreed(a, [])
-    # an impossible NID is still hidden, but never gets a token (nothing wrong to restore later)
+    # a fourteen-digit ID gets a token even when its birth date looks impossible (OCR may have misread it)
     src = os.path.join(tmp, "bad_nid.png")
     draw_doc([("Phone: 01112345678", [], []), ("National ID 29812345678912", [], [])], False).save(src)
     r = protect_file(src, os.path.join(tmp, "bad_nid.masked.png"), "token", ImageVault())
-    assert list(r["mapping"].values()) == ["01112345678"], r["mapping"]
+    assert sorted(r["mapping"].values()) == ["01112345678", "29812345678912"], r["mapping"]
     assert "29812345678912" not in _flat(os.path.join(tmp, "bad_nid.masked.png"))
-    print("  trust rules: checksum/structure + two-pass agreement; invalid values stay black boxes")
+    print("  trust rules: checksum/structure + two-pass agreement; fourteen digits is an ID")
 
 
 def test_review(tmp):

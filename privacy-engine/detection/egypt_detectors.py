@@ -152,6 +152,9 @@ _ADDR_PLACES_AR = [
     "الوراق", "المنيب", "دار السلام", "التبين", "طرة", "المعصرة", "القطامية",
     "الرحاب", "مدينتي", "طنطا", "المنصورة", "دمنهور", "الزقازيق", "بنها",
     "شبين الكوم", "المحلة", "الغردقة", "شرم الشيخ", "الجونة", "العين السخنة",
+    "كفر الشيخ", "بني سويف", "الوادي الجديد", "البحر الأحمر", "شمال سيناء",
+    "جنوب سيناء", "مرسى مطروح", "العريش", "الطور", "الخارجة", "سفاجا", "مرسى علم",
+    "العاشر من رمضان", "برج العرب", "مدينة السادات", "بلبيس", "ملوي",
 ]
 _ADDR_PLACES_EN = [
     "Cairo", "Giza", "Alexandria", "Dokki", "Mohandessin", "Zamalek", "Maadi",
@@ -162,11 +165,29 @@ _ADDR_PLACES_EN = [
     "Damanhour", "Zagazig", "Banha", "Port Said", "Suez", "Ismailia", "Aswan",
     "Luxor", "Hurghada", "Sharm El Sheikh", "El Gouna", "Fayoum", "Minya",
     "Sohag", "Assiut", "Qena", "Damietta", "Mahalla",
+    "Kafr El Sheikh", "Beni Suef", "New Valley", "Red Sea", "North Sinai",
+    "South Sinai", "Marsa Matruh", "El Arish", "Safaga", "10th of Ramadan",
+    "Borg El Arab",
 ]
 
 
 def _alt(words):
-    return "|".join(sorted((re.escape(w) for w in words), key=len, reverse=True))
+    """Arabic spelling is not fixed: the same governorate is written القاهرة or القاهره, أسوان or
+    اسوان. Each word becomes a pattern that accepts those variants, so a place is recognised
+    however the person typed it."""
+    def flex(w):
+        out = []
+        for ch in w:
+            if ch in "أإآا":
+                out.append("[أإآا]")
+            elif ch in "ةه":
+                out.append("[ةه]")
+            elif ch in "ىي":
+                out.append("[ىي]")
+            else:
+                out.append(re.escape(ch))
+        return "".join(out)
+    return "|".join(sorted({flex(w) for w in words}, key=len, reverse=True))
 
 
 _ADDR_PLACES = re.compile(
@@ -192,6 +213,12 @@ _ADDR_ANCHOR_PLACE = re.compile(
     r"(?<![" + _AR_L + r"A-Za-z])(?:" + _ADDR_AR_ANCHOR + "|" + _ADDR_EN_ANCHOR + r")"
     r"(?![" + _AR_L + r"A-Za-z])(?:\s+\S+){0,4}\s+(?:" + _ADDR_PLACES.pattern + r")",
     re.IGNORECASE)
+# مكان بعد كلمة سكن: "وسكنى القاهره"، "ساكن في الإسكندرية". المكان نفسه بيتغطى، مش الكلمة قبله.
+_ADDR_LOCATION = re.compile(
+    r"(?:[وف]?(?:سكن[ىيهة]?|ساكن[هة]?|مقيم[هة]?|عايش[هة]?|أعيش|اعيش|أسكن|اسكن"
+    r"|يسكن|بتسكن|بيتسكن|أقيم|اقيم))\s+(?:في\s+|فى\s+)?(" + _ADDR_PLACES.pattern + ")",
+    re.IGNORECASE)
+
 _ADDR_CONT = re.compile(
     r"(?<![" + _AR_L + r"A-Za-z])(?:" + _ADDR_AR_CONT + "|" + _ADDR_EN_ANCHOR + r")"
     r"(?![" + _AR_L + r"A-Za-z])", re.IGNORECASE)
@@ -280,7 +307,20 @@ def find_address_spans(text):
         end, i = _extend_chain(text, end, segs, i)
         if end > s + best.start():
             spans.append((s + best.start(), end))
-    return spans
+    for m in _ADDR_LOCATION.finditer(text):
+        s, e = m.span(1)
+        if not any(s < se and e > ss for ss, se in spans):
+            spans.append((s, e))
+    # a place name straight after the address ("، الجيزة") belongs to it
+    extended = []
+    for s, e in spans:
+        while True:
+            m = re.match(r"[\s،,\-–]+" + _ADDR_PLACES.pattern, text[e:e + 60])
+            if not m:
+                break
+            e += m.end()
+        extended.append((s, e))
+    return extended
 
 
 class AddressRecognizer(Recognizer):

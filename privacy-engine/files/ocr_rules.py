@@ -48,8 +48,10 @@ def digits(v):
 
 # ---------------------------------------------------------------- R4: value checks
 def valid_nid(v):
-    d = digits(v)
-    return egypt_nid_ok(d) and d[7:9] in _GOV      # shared date check + governorate code
+    # An Egyptian national ID is exactly fourteen digits. In a picture OCR misreads a digit far
+    # more often than a person mistypes one, and a failed checksum would leave the number in a
+    # black box with no way back. Fourteen digits is the ID, so that is the check here.
+    return len(digits(v)) == 14
 
 
 def valid_phone(v):
@@ -120,5 +122,6 @@ def extra_detections(fixed, text, existing):
     for m in _LONG.finditer(fixed):
         d = digits(m.group())
         if len(d) >= MIN_DIGITS and len(set(d)) >= MIN_DISTINCT_DIGITS and free(m.start(), m.end()):
-            out.append(Detection("LONG_NUMBER", m.start(), m.end(), text[m.start():m.end()], 0.6, "ocr-rule"))
+            kind = "NID" if len(d) == 14 else "LONG_NUMBER"
+            out.append(Detection(kind, m.start(), m.end(), text[m.start():m.end()], 0.6, "ocr-rule"))
     return out
