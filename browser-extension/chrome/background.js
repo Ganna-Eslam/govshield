@@ -25,12 +25,44 @@ const CONFIG_TOKEN = "gs.serviceToken";
 const configPrivate = chrome.storage.local.setAccessLevel({ accessLevel: "TRUSTED_CONTEXTS" })
   .then(() => true, () => false);
 
+const PAIR_URL = "http://127.0.0.1:8000/api/v1/pair";
+const TOKEN_SHAPE = /^[A-Za-z0-9_-]{16,256}$/;
+
+// The extension fetches the token from the service by itself (the service checks that the request comes
+// from this extension). Pasting it in the options page still works and is used when pairing is not possible.
+async function pairWithService() {
+  try {
+    const res = await fetch(PAIR_URL, { method: "POST", cache: "no-store" });
+    if (!res.ok) return null;
+    const data = await res.json();
+    const token = data && data.token;
+    if (typeof token === "string" && TOKEN_SHAPE.test(token)) {
+      await chrome.storage.local.set({ [CONFIG_TOKEN]: token });
+      return token;
+    }
+  } catch (e) { /* service not running: the caller reports it */ }
+  return null;
+}
+
 async function getServiceToken() {
   if (!await configPrivate) throw new Error("GovShield could not secure its local settings. Update Chrome or ask IT.");
   const stored = (await chrome.storage.local.get(CONFIG_TOKEN))[CONFIG_TOKEN];
   if (typeof stored === "string" && stored !== "") return stored;
+  const paired = await pairWithService();
+  if (paired) return paired;
   if (DEV_SERVICE_TOKEN) return DEV_SERVICE_TOKEN;
-  throw new Error("GovShield token missing. Open Extension options and paste the token from the GovShield window.");
+  throw new Error("GovShield token missing. Start the GovShield service, or open Extension options and paste the token from its window.");
+}
+
+// Send with the token. A 401 means the service was restarted (new token): pair again and send once more.
+async function fetchPaired(url, init, token) {
+  const send = (t) => fetch(url, Object.assign({}, init, { headers: Object.assign({}, init.headers, { "x-govshield-token": t }) }));
+  let res = await send(token);
+  if (res.status === 401) {
+    const fresh = await pairWithService();
+    if (fresh) res = await send(fresh);
+  }
+  return res;
 }
 // Every limit here is a stop for a service that has stopped answering, not a
 // budget for the work. Masking runs the NER models on the local machine, and a
@@ -99,12 +131,12 @@ async function maskTexts(texts, conversationId) {
   const timer = setTimeout(() => ctrl.abort(), TIMEOUT_MS);
   let res;
   try {
-    res = await fetch(SERVICE_URL, {
+    res = await fetchPaired(SERVICE_URL, {
       method: "POST",
-      headers: { "content-type": "application/json", "x-govshield-token": serviceToken },
+      headers: { "content-type": "application/json" },
       body: JSON.stringify(body),
       signal: ctrl.signal
-    });
+    }, serviceToken);
   } catch (e) {
     const why = e && e.name === "AbortError"
       ? "did not answer within " + Math.round(TIMEOUT_MS / 1000) + " s, so this message was not sent. "
@@ -189,12 +221,12 @@ async function maskFile(msg) {
   const timer = setTimeout(() => ctrl.abort(), limit);
   let res;
   try {
-    res = await fetch(FILE_URL, {
+    res = await fetchPaired(FILE_URL, {
       method: "POST",
-      headers: { "x-govshield-token": serviceToken },
+      headers: {},
       body: form,
       signal: ctrl.signal
-    });
+    }, serviceToken);
   } catch (e) {
     const why = e && e.name === "AbortError"
       ? "did not answer within " + Math.round(limit / 1000) + " s, so the file was not uploaded and "
