@@ -29,3 +29,5 @@ Name: "{group}\GovShield Chrome extension folder"; Filename: "{app}\ChromeExtens
 
 [Run]
 Filename: "{app}\GovShield.exe"; WorkingDir: "{app}"; Description: "Start GovShield now"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\ChromeExtension"; Description: "Open the extension folder (Chrome needs it once)"; Flags: shellexec nowait postinstall skipifsilent
+Filename: "chrome.exe"; Parameters: "chrome://extensions"; Description: "Open Chrome extensions page (Developer mode, then Load unpacked)"; Flags: nowait postinstall skipifsilent shellexec

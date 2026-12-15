@@ -9,15 +9,20 @@ $ErrorActionPreference = "Stop"
 $here = $PSScriptRoot
 $root = Split-Path $here
 if (-not $ReviewCopy) { $ReviewCopy = Join-Path $root "GovShield-Full-Local-ReviewCopy" }
-$appSrc = Join-Path $ReviewCopy "app"
+$appSrc = Join-Path $here "build\app"        # assembled below from the repo code
 $tessSrc = Join-Path $ReviewCopy "Tesseract-OCR"
 $extSrc = Join-Path $root "browser-extension\chrome"
-foreach ($p in $appSrc, $tessSrc, $extSrc) { if (-not (Test-Path $p)) { throw "Missing: $p" } }
+foreach ($p in (Join-Path $root "local-service"), (Join-Path $root "privacy-engine"), $tessSrc, $extSrc) { if (-not (Test-Path $p)) { throw "Missing: $p" } }
 if (Get-NetTCPConnection -LocalPort 8000 -State Listen -ErrorAction SilentlyContinue) { throw "Port 8000 is busy: close the running GovShield first." }
 
 $work = Join-Path $here "build"
 $stage = Join-Path $here "stage\GovShield"
 Remove-Item $work, (Join-Path $here "stage"), (Join-Path $here "out") -Recurse -Force -ErrorAction SilentlyContinue
+
+# The app is the code of this repo (local-service + privacy-engine). Only Tesseract comes from the review copy.
+New-Item -ItemType Directory -Force $appSrc | Out-Null
+foreach ($d in "local-service", "privacy-engine") { Copy-Item (Join-Path $root $d) (Join-Path $appSrc $d) -Recurse -Force }
+Get-ChildItem $appSrc -Recurse -Directory -Filter "__pycache__" | Remove-Item -Recurse -Force
 
 Write-Host "1/5 reading the imports of the app"
 $mods = & py (Join-Path $here "collect_imports.py") $appSrc
