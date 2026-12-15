@@ -266,6 +266,7 @@ async function maskFile(msg) {
     b64: data.bytes_b64,
     mapping: known,
     kind: data.kind || "",
+    file_tokens: Object.keys(data.mapping || {}),
     mime_type: data.mime_type || mime,
     size_in: data.size_in || bytes.length,
     size_out: data.size_out || 0,

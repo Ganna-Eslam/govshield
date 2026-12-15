@@ -29,7 +29,7 @@
 // Use a separate Chrome profile, a test account and fake text only.
 (() => {
   const TAG = "[GovShield spike]";
-  const VERSION = "v5.14";
+  const VERSION = "v5.15";
   const MODE = "service"; // "service" | "test"
   const DEBUG = true; // temporary: per-rewrite path + length logging, and GET logging on conversation reads
   // How long one relayed call may wait. A text send or a map read is a local, fast
@@ -749,12 +749,15 @@
       blob: new Blob([masked], { type: res.mime_type || blob.type || "" }),
       mapping: res.mapping || {},
       kind: res.kind || "",
+      detections: res.detections_count || 0,
+      fileTokens: Array.isArray(res.file_tokens) ? res.file_tokens : [],
       size_in: blob.size,
       size_out: masked.byteLength
     };
   }
 
   function uploadDone(blob, r) {
+    reportFile(r);
     note("service: masked upload " + blob.size + " -> " + r.blob.size + " bytes"
       + (r.kind ? " (" + r.kind + ")" : "")
       + ", " + Object.keys(r.mapping || {}).length + " token(s) known");
@@ -867,6 +870,8 @@
       }
     }
     if (replaced && map.size === 0) throw new Error("the local service masked text but returned an empty token map");
+
+    reportSend(texts, safe);
 
     return {
       body: replaced || adjusted ? JSON.stringify(obj) : bodyText,
@@ -1390,6 +1395,99 @@
       (doc.body || doc.documentElement).appendChild(el);
       if (!persistent) setTimeout(() => { if (el.parentNode) el.parentNode.removeChild(el); }, 20000);
     } catch (e) { /* the banner is best effort, the block is not */ }
+  }
+
+  // Proof for the person. After a send or an upload a small panel says what GovShield masked, and
+  // "see what was sent" shows the text exactly as it left the browser: tokens, never the real values.
+  function maskedTypes(texts, safe) {
+    const counts = {};
+    let total = 0;
+    const re = /\[\[([A-Z0-9_]+)\]\]/g;
+    for (let i = 0; i < safe.length; i++) {
+      if (typeof safe[i] !== "string" || safe[i] === texts[i]) continue;
+      const orig = typeof texts[i] === "string" ? texts[i] : "";
+      let m;
+      re.lastIndex = 0;
+      while ((m = re.exec(safe[i]))) {
+        if (orig.indexOf(m[0]) !== -1) continue;          // typed by the person, not made by us
+        const type = m[1].replace(/_[0-9A-F]{1,16}$/, "");
+        counts[type] = (counts[type] || 0) + 1;
+        total++;
+      }
+    }
+    return { counts, total };
+  }
+
+  function showReport(what, total, counts, preview) {
+    try {
+      const doc = document;
+      if (!doc) return;
+      const old = doc.querySelector('[data-govshield="report"]');
+      if (old && old.parentNode) old.parentNode.removeChild(old);
+      const el = doc.createElement("div");
+      el.setAttribute("data-govshield", "report");
+      el.setAttribute("dir", "rtl");
+      el.style.cssText = "position:fixed;z-index:2147483646;left:16px;bottom:16px;max-width:min(460px,92vw);"
+        + "padding:10px 14px;border-radius:10px;color:#fff;background:" + (total ? "#064e3b" : "#374151")
+        + ";font:13px/1.5 system-ui,-apple-system,Segoe UI,sans-serif;box-shadow:0 6px 24px rgba(0,0,0,.35)";
+      const head = doc.createElement("div");
+      const parts = Object.keys(counts).map((k) => k + " \u00d7" + counts[k]);
+      head.textContent = "GovShield (" + what + "): "
+        + (total ? "اتحجب " + total + " عنصر حساس قبل الإرسال" + (parts.length ? " (" + parts.join("، ") + ")" : "")
+                 : "مفيش بيانات حساسة اتلاقت");
+      el.appendChild(head);
+      let timer = null;
+      const close = () => { if (timer) clearTimeout(timer); if (el.parentNode) el.parentNode.removeChild(el); };
+      const row = doc.createElement("div");
+      row.style.cssText = "margin-top:6px;display:flex;gap:8px";
+      const mkBtn = (label) => {
+        const b = doc.createElement("button");
+        b.type = "button";
+        b.textContent = label;
+        b.style.cssText = "background:rgba(255,255,255,.15);color:#fff;border:0;border-radius:6px;padding:3px 10px;cursor:pointer;font:inherit";
+        return b;
+      };
+      if (typeof preview === "string" && preview) {
+        const pre = doc.createElement("pre");
+        pre.style.cssText = "display:none;margin:8px 0 0;max-height:220px;overflow:auto;white-space:pre-wrap;"
+          + "word-break:break-word;background:rgba(0,0,0,.35);border-radius:6px;padding:8px;font:12px/1.5 ui-monospace,Consolas,monospace;direction:ltr;text-align:left";
+        pre.textContent = preview.slice(0, 4000);
+        const see = mkBtn("شوف اللي اتبعت");
+        see.addEventListener("click", () => {
+          const open = pre.style.display === "none";
+          pre.style.display = open ? "block" : "none";
+          if (timer) { clearTimeout(timer); timer = null; }
+        });
+        row.appendChild(see);
+        el.appendChild(row);
+        el.appendChild(pre);
+      } else {
+        el.appendChild(row);
+      }
+      const x = mkBtn("إغلاق");
+      x.addEventListener("click", close);
+      row.appendChild(x);
+      (doc.body || doc.documentElement).appendChild(el);
+      timer = setTimeout(close, 20000);
+    } catch (e) { /* the panel is best effort; the masking is not */ }
+  }
+
+  function reportSend(texts, safe) {
+    const r = maskedTypes(texts, safe);
+    showReport("رسالة", r.total, r.counts, safe.filter((s) => typeof s === "string" && s).join("\n\n"));
+  }
+
+  function reportFile(r) {
+    const names = Array.isArray(r.fileTokens) ? r.fileTokens : [];
+    const counts = {};
+    for (const n of names) {
+      const type = String(n).replace(/^\[\[|\]\]$/g, "").replace(/_[0-9A-F]{1,16}$/, "");
+      counts[type] = (counts[type] || 0) + 1;
+    }
+    const total = Math.max(names.length, Number(r.detections) || 0);
+    showReport("ملف" + (r.kind ? " " + r.kind : ""), total, counts,
+      r.kind === "image" ? "الصورة اتغطّت فيها المناطق الحساسة بمربعات سودا أو رموز قبل الرفع. "
+        + "افتح الصورة المصغّرة في الشات وتأكد بعينك." : "");
   }
 
   function clearBanner() {
