@@ -1,9 +1,9 @@
 {
   "manifest_version": 3,
   "name": "GovShield Full (Local Only)",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAxfYlVqO4Aa4gXMuncfzamPuyJV2Okx/ymSwUMIlB24PcXVNQAEJyMG97GmipZ7f3qAIJnKh9cK8nttk8FDsrDgg1ZJV82IjIHdtvvLjXHwCjW71E7yxmD7oFSRQRSJvmFdpFNutwV60hH5uS/DjnqSlbzA0AVIJGFAIxaXQFkj7xO3I+9rAuPW38wJLw4JQMbbxet5464GgRrLlcRs/OJWP+6IsqeKwuoc283kAgbQJx5jmddRKRpsFPIjqcRM257SHVpXN9/prJld9zkIGTSUdDs7xkrnmOyZnZaqir6f2TMY47hlJZjyXoSZcFboy3bsXKENnMg4uoRWrChiXVoQIDAQAB",
-  "description": "GovShield: masks sensitive data before it reaches ChatGPT and restores it in the reply; on Claude, Gemini, Copilot, Perplexity and DeepSeek it masks files before upload. PDFs opened in the browser are shown masked. Needs the GovShield service running on this computer. Test with fake data only.",
+  "description": "GovShield: masks sensitive data before it reaches ChatGPT and Gemini and restores it in the reply (original values on screen need a PIN); on Claude, Copilot, Perplexity and DeepSeek it masks files before upload. PDFs opened in the browser are shown masked. Needs the GovShield service running on this computer. Test with fake data only.",
   "permissions": [
     "storage",
     "webNavigation"
@@ -55,6 +55,15 @@
       ],
       "run_at": "document_start",
       "all_frames": false
+    },
+    {
+      "matches": [
+        "https://gemini.google.com/*"
+      ],
+      "js": [
+        "gemini-chat.js"
+      ],
+      "run_at": "document_idle"
     }
   ],
   "minimum_chrome_version": "111",
