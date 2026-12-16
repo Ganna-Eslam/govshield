@@ -394,6 +394,21 @@ def _plan_token(ent, tok, size, others, placed, extra=()):
     return None
 
 
+TOKEN_MIN_WORD_CONF = float(os.environ.get("GOVSHIELD_OCR_TOKEN_MIN_WORD_CONF", "30"))
+
+
+def _conf_ok(ent):
+    """Confidence needed for a reversible token. Values that check themselves (NID, phone, IBAN...)
+    need every word >= TOKEN_MIN_CONF. A name or an address has no check, but Arabic text often has
+    one weak word inside an otherwise well-read line, so it is judged on the AVERAGE of its words
+    (>= TOKEN_MIN_CONF) with no word below TOKEN_MIN_WORD_CONF, and it still needs the two-pass
+    agreement on place and type. The token holds what the OCR read; `review` lets a person check it."""
+    confs = [w.conf for w in ent.words]
+    if ent.type in AGREE_ON_TYPE:
+        return (sum(confs) / len(confs) >= TOKEN_MIN_CONF) and min(confs) >= TOKEN_MIN_WORD_CONF
+    return min(confs) >= TOKEN_MIN_CONF
+
+
 def _render_token_page(img, entities, black_words, all_words, vault, trusted=None):
     """Black boxes first, then tokens on white boxes. Returns (image, tokens placed)."""
     ordered = sorted(entities, key=lambda e: (min(w.top for w in e.words), min(w.left for w in e.words)))
@@ -417,7 +432,7 @@ def _render_token_page(img, entities, black_words, all_words, vault, trusted=Non
         ok = (ent.type not in NEVER_TOKEN
               and (trusted is None or id(ent) in trusted)
               and len({w.line for w in ent.words}) == 1
-              and min(w.conf for w in ent.words) >= TOKEN_MIN_CONF)
+              and _conf_ok(ent))
         plan = (_plan_token(ent, vault.peek(ent.type, ent.value), img.size, all_words, placed, extras[id(ent)])
                 if ok else None)
         if plan is None:
