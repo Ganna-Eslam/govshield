@@ -65,3 +65,13 @@ def test_wide_junk_box_with_nothing_read_stays_covered(monkeypatch):
     junk = oe.Word("a)", 26, 160, 497, 21, 3.0)
     passes = [([[]], [], []), ([[junk]], [], [junk])]
     assert oe._confirmed_low(passes)[1] == [junk]
+
+
+def test_name_with_one_weak_word_still_gets_a_token_but_nid_does_not():
+    ws = [oe.Word("a", 0, 0, 10, 10, 90.0), oe.Word("b", 20, 0, 10, 10, 80.0), oe.Word("c", 40, 0, 10, 10, 40.0)]
+    assert oe._conf_ok(oe.Entity("PERSON", "a b c", ws))          # mean 70, none below 30
+    assert not oe._conf_ok(oe.Entity("NID", "x", ws))             # self-checking types: every word >= 60
+    bad = ws[:2] + [oe.Word("c", 40, 0, 10, 10, 10.0)]
+    assert not oe._conf_ok(oe.Entity("PERSON", "a b c", bad))     # a word below 30: stays black
+    low = [oe.Word("a", 0, 0, 10, 10, 35.0), oe.Word("b", 20, 0, 10, 10, 40.0)]
+    assert not oe._conf_ok(oe.Entity("ADDRESS", "a b", low))      # mean below 60: stays black
