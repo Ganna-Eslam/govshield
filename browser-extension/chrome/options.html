@@ -22,7 +22,19 @@
     <input type="password" id="token" dir="ltr" autocomplete="off" spellcheck="false" maxlength="256" required>
     <button id="save" type="submit" disabled>احفظ الكود</button>
   </form>
+  <hr style="margin:22px 0">
+  <h2 style="font-size:1.2rem;margin:0 0 6px">PIN إظهار البيانات الأصلية</h2>
+  <p>من غير الـ<bdi>PIN</bdi> محدش يقدر يشوف البيانات الأصلية على الشاشة (6 خانات على الأقل). ده بيمنع أي حد قاعد على الجهاز، مش حد بيفتح أدوات المطور على نفس البروفايل.</p>
+  <form id="pinform" autocomplete="off">
+    <label for="oldpin" id="oldlabel" hidden>الـPIN الحالي</label>
+    <input type="password" id="oldpin" dir="ltr" autocomplete="off" maxlength="64" hidden>
+    <label for="newpin">PIN جديد</label>
+    <input type="password" id="newpin" dir="ltr" autocomplete="off" maxlength="64" required>
+    <button type="submit">احفظ الـPIN</button>
+  </form>
+  <p id="pinstatus" role="status" aria-live="polite"></p>
   <p id="status" role="status" aria-live="polite"></p>
 </main>
+<script src="pin.js"></script>
 <script src="options.js" defer></script>
 </html>

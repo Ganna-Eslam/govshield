@@ -94,6 +94,23 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     );
     return true;
   }
+  if (msg.type === "govshield.revealState" || msg.type === "govshield.openUnlock" || msg.type === "govshield.lock") {
+    // The bridge is page-reachable, so it can only ask "is it unlocked?", open the PIN window, or lock.
+    // It can never unlock: only unlock.html (an extension page) holds the PIN check.
+    (async () => {
+      if (msg.type === "govshield.lock") { await chrome.storage.session.remove("gs.revealUntil"); return { unlocked: false }; }
+      if (msg.type === "govshield.openUnlock") {
+        await chrome.windows.create({ url: chrome.runtime.getURL("unlock.html"), type: "popup", width: 420, height: 340 });
+        return { opened: true };
+      }
+      const u = (await chrome.storage.session.get("gs.revealUntil"))["gs.revealUntil"];
+      return { unlocked: typeof u === "number" && u > Date.now() };
+    })().then(
+      (result) => sendResponse({ result }),
+      (err) => sendResponse({ error: String((err && err.message) || err) })
+    );
+    return true;
+  }
   if (msg.type === "govshield.stats") {
     stats().then(
       (result) => sendResponse({ result }),
@@ -384,3 +401,10 @@ async function fetchGenerated(url) {
   for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
   return { b64: btoa(bin), type: res.headers.get("content-type") || "" };
 }
+
+// ------------------------------------------------------------------ PDFs opened in the browser
+// A tab that navigates to a .pdf (web or local file) is sent to our viewer, which shows the masked copy only.
+chrome.webNavigation.onBeforeNavigate.addListener((d) => {
+  if (d.frameId !== 0) return;
+  chrome.tabs.update(d.tabId, { url: chrome.runtime.getURL("viewer.html") + "?src=" + encodeURIComponent(d.url) }).catch(() => {});
+}, { url: [{ schemes: ["http", "https", "file"], pathSuffix: ".pdf" }] });
