@@ -4,6 +4,8 @@ import os
 
 os.environ.setdefault("GOVSHIELD_NER_MODEL", "none")
 os.environ.setdefault("GOVSHIELD_NER_MODEL_EN", "none")
+# GLiNER is opt-in; tests stay fast and deterministic even if the shell has it switched on.
+os.environ["GOVSHIELD_GLINER_MODEL"] = "none"
 
 
 import pytest  # noqa: E402

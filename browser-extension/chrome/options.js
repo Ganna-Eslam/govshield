@@ -31,3 +31,21 @@ form.addEventListener("submit", async (event) => {
 });
 
 setup().catch(() => { statusLine.textContent = "مش قادر أفتح الإعدادات بأمان. حدّث Chrome أو كلم مسؤول الـ IT."; });
+
+const pinForm = document.querySelector("#pinform"), oldPin = document.querySelector("#oldpin"), oldLabel = document.querySelector("#oldlabel");
+const newPin = document.querySelector("#newpin"), pinStatus = document.querySelector("#pinstatus");
+GSPin.isSet().then((set) => { oldPin.hidden = oldLabel.hidden = !set; oldPin.required = set; });
+pinForm.addEventListener("submit", async (e) => {
+  e.preventDefault();
+  try {
+    if (await GSPin.isSet()) {
+      const r = await GSPin.verify(oldPin.value);
+      if (!r.ok) { pinStatus.textContent = r.wait ? "استنى " + r.wait + " ثانية." : "الـPIN الحالي غلط."; return; }
+    }
+    await GSPin.setPin(newPin.value);
+    await GSPin.lock();
+    pinForm.reset();
+    pinStatus.textContent = "اتحفظ الـPIN.";
+    oldPin.hidden = oldLabel.hidden = false; oldPin.required = true;
+  } catch (err) { pinStatus.textContent = String((err && err.message) || err); }
+});

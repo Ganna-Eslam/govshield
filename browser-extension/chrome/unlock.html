@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>GovShield - إظهار البيانات الأصلية</title>
+<style>
+  * { box-sizing:border-box; }
+  body { margin:0; padding:20px; color:#13233a; background:#f3f6fb; font:15px/1.7 system-ui,sans-serif; }
+  h1 { margin:0 0 6px; font-size:1.2rem; }
+  p { margin:0 0 12px; }
+  input { padding:10px; font:inherit; display:block; width:100%; border:1px solid #72859d; border-radius:6px; }
+  button { margin-top:12px; padding:8px 18px; color:white; background:#16488d; border:0; border-radius:6px; font:inherit; cursor:pointer; }
+  #msg { min-height:1.7em; color:#7f1d1d; }
+</style>
+<h1>🔒 إظهار البيانات الأصلية</h1>
+<p>البيانات الأصلية مش بتظهر غير لصاحب الـ<bdi>PIN</bdi>. بيفضل مفتوح 10 دقايق على الشاشة دي بس، والـAI عمره ما بيشوفها.</p>
+<form id="f" autocomplete="off">
+  <input type="password" id="pin" autocomplete="off" dir="ltr" maxlength="64" required autofocus>
+  <button type="submit">افتح</button>
+</form>
+<p id="msg" role="status" aria-live="polite"></p>
+<script src="pin.js"></script>
+<script src="unlock.js"></script>
+</html>

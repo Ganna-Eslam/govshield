@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>GovShield - PDF محجوب</title>
+<style>
+  * { box-sizing:border-box; }
+  html,body { height:100%; margin:0; }
+  body { display:flex; flex-direction:column; color:#13233a; background:#f3f6fb; font:15px/1.6 system-ui,sans-serif; }
+  header { display:flex; flex-wrap:wrap; gap:10px; align-items:center; padding:8px 14px; color:#fff; background:#064e3b; }
+  header.warn { background:#92400e; } header.bad { background:#7f1d1d; }
+  #title { flex:1; min-width:200px; }
+  button,input { font:inherit; padding:4px 12px; border-radius:6px; border:0; }
+  button { cursor:pointer; background:rgba(255,255,255,.18); color:#fff; }
+  input { width:130px; border:1px solid #fff; color:#000; }
+  #pinrow { display:none; gap:6px; align-items:center; }
+  embed { flex:1; width:100%; border:0; background:#fff; }
+  #err { padding:30px; display:none; }
+</style>
+<header id="bar"><span id="title">GovShield: بحجب الملف قبل ما تشوفه…</span>
+  <span id="pinrow"><input type="password" id="pin" dir="ltr" autocomplete="off" maxlength="64" placeholder="PIN"><button id="go" type="button">افتح الأصل</button></span>
+  <button id="orig" type="button" hidden>🔒 عرض الأصل (PIN)</button>
+  <button id="back" type="button" hidden>↩ رجوع للمحجوب</button>
+</header>
+<div id="err" role="alert"></div>
+<embed id="view" type="application/pdf" hidden>
+<script src="pin.js"></script>
+<script src="viewer.js"></script>
+</html>

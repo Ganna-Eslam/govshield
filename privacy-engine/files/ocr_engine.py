@@ -490,6 +490,62 @@ def _trusted_without_agreement(ent, others):
     return False
 
 
+def _deskew(img):
+    """Straighten a slightly rotated photo/scan (|angle| 0.4..8 degrees). Tilted lines make the OCR
+    guess and make the unread-ink cover merge many lines into one huge box. Pure PIL+numpy."""
+    if os.environ.get("GOVSHIELD_OCR_DESKEW", "1") == "0":
+        return img
+    try:
+        import numpy as np
+        g = img.convert("L")
+        s = 900.0 / max(g.size)
+        if s < 1:
+            g = g.resize((max(1, int(g.width * s)), max(1, int(g.height * s))))
+        a = np.asarray(g, dtype=np.float32)
+        ink = (a < min(float(a.mean()) - 25.0, 170.0))
+        if ink.mean() < 0.003 or ink.mean() > 0.5:
+            return img
+        small = Image.fromarray((ink * 255).astype("uint8"))
+        best_a, best_s = 0.0, -1.0
+        for step in range(-24, 25):             # -6..+6 degrees, 0.25 steps
+            ang = step * 0.25
+            r = np.asarray(small.rotate(ang, resample=Image.BILINEAR), dtype=np.float32)
+            sc = float(np.var(r.sum(axis=1)))
+            if sc > best_s:
+                best_a, best_s = ang, sc
+        if abs(best_a) < 0.4:
+            return img
+        return img.rotate(best_a, resample=Image.BICUBIC, expand=False, fillcolor=(255, 255, 255))
+    except Exception:
+        return img
+
+
+def _confirmed_low(passes):
+    """Low-confidence words per pass, minus the ones another pass read confidently (>= MIN_WORD_CONF)
+    at the same place: that ink WAS read. Entities are painted separately, so nothing sensitive is
+    left; ink that no pass read at all is still covered here and by ocr_ink."""
+    if os.environ.get("GOVSHIELD_OCR_LOWCONF_DEDUP", "1") == "0":
+        return [list(low) for _l, _e, low in passes]
+    good = [(_word_rect(w)) for lines, _e, _l in passes for ln in lines for w in ln
+            if w.conf >= MIN_WORD_CONF and w.text.strip()]
+    def read_elsewhere(w):
+        x0, y0, x1, y1 = _word_rect(w)
+        area = max(1.0, (x1 - x0) * (y1 - y0))
+        cov, inside = 0.0, 0
+        for r in good:
+            ix = max(0.0, min(x1, r[2]) - max(x0, r[0]))
+            iy = max(0.0, min(y1, r[3]) - max(y0, r[1]))
+            cov += ix * iy
+            cx, cy = (r[0] + r[2]) / 2.0, (r[1] + r[3]) / 2.0
+            if x0 <= cx <= x1 and y0 <= cy <= y1:
+                inside += 1
+        cx, cy = (x0 + x1) / 2.0, (y0 + y1) / 2.0
+        centre = any(r[0] <= cx <= r[2] and r[1] <= cy <= r[3] for r in good)
+        # a wide junk box (a whole table row read as one word) is 'read' when good words sit inside it
+        return centre or inside >= 2 or cov >= 0.3 * area
+    return [[w for w in low if not read_elsewhere(w)] for _l, _e, low in passes]
+
+
 def _protect_image_core(img, mode="redact", vault=None, review=None, max_unread=None):
     """Protect one PIL image. Returns (protected image, Counter of types).
     In token mode `vault` collects the token -> value mapping; if `review` is a list, a crop of the
@@ -499,6 +555,7 @@ def _protect_image_core(img, mode="redact", vault=None, review=None, max_unread=
         raise ValueError(f"mode must be one of {MODES}")
     if mode == "token" and vault is None:
         raise ValueError("token mode needs a vault")
+    img = _deskew(img)
     passes, types = [], Counter()
     total_words, best_conf = 0, 0.0
     for kind in PASSES:
@@ -528,17 +585,18 @@ def _protect_image_core(img, mode="redact", vault=None, review=None, max_unread=
         types["UNREAD_TEXT"] += len(unread)
 
     originals = set()
+    low_eff = _confirmed_low(passes)
     if mode == "redact":
         boxes = list(unread)
-        for _, ents, low in passes:
+        for (_, ents, _low), low in zip(passes, low_eff):
             boxes += [w for e in ents for w in e.words] + low
         protected = _clean_copy(_paint(img, boxes))
         verify_img = protected
     else:
         # first pass decides the tokens; whatever the other pass found extra is a black box
         lines0, ents0, low0 = passes[0]
-        black = list(low0) + unread
-        for _, ents, low in passes[1:]:
+        black = list(low_eff[0]) + unread
+        for (_, ents, _low), low in zip(passes[1:], low_eff[1:]):
             black += [w for e in ents for w in e.words] + low
         all_words = [w for ln in lines0 for w in ln]
         others = [e for _, ents, _low in passes[1:] for e in ents]

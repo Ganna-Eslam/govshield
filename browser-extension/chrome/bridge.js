@@ -43,6 +43,12 @@
       msg = { type: "govshield.mask", texts: d.texts.map((t) => (typeof t === "string" ? t : "")), conversationId };
     } else if (d.op === "map") {
       msg = { type: "govshield.map", conversationId };
+    } else if (d.op === "revealState") {
+      msg = { type: "govshield.revealState" };
+    } else if (d.op === "openUnlock") {
+      msg = { type: "govshield.openUnlock" };
+    } else if (d.op === "lock") {
+      msg = { type: "govshield.lock" };
     } else if (d.op === "stats") {
       msg = { type: "govshield.stats" };
     } else if (d.op === "fetchFile") {

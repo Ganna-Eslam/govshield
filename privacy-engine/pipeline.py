@@ -7,7 +7,7 @@ _base = os.path.dirname(os.path.abspath(__file__))
 for sub in ("detection", "masking", "validation", "vault", "policy"):
     sys.path.insert(0, os.path.join(_base, sub))
 
-from detect import detect
+from detect import detect, rules_only
 from merge import merge_detections
 from validate import validate
 from session_vault import Vault, TOKEN_RE
@@ -127,7 +127,8 @@ def protect_verbose(text, session_id=None, policy=None, extra_detectors=(), adju
         for _ in range(MAX_CLEANUP_PASSES):
             if ok or reason != "sensitive pattern still present":
                 break
-            left = [d for d in detect(chk) if d.value.strip() not in KNOWN_FALSE_POSITIVES]
+            with rules_only():
+                left = [d for d in detect(chk) if d.value.strip() not in KNOWN_FALSE_POSITIVES]
             if not left:                      # every leftover is a known false positive
                 ok, reason = True, "ok"
                 break

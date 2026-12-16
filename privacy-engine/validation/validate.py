@@ -1,4 +1,4 @@
-from detect import detect, normalize
+from detect import detect, normalize, rules_only
 
 
 def validate(safe_text, mapping):
@@ -6,6 +6,8 @@ def validate(safe_text, mapping):
     for original in mapping.values():
         if normalize(original) in norm_safe:
             return False, "original value still present"
-    if detect(safe_text):
+    with rules_only():                # rules only: models guess, and what they found is already in the mapping
+        leftover = detect(safe_text)
+    if leftover:
         return False, "sensitive pattern still present"
     return True, "ok"

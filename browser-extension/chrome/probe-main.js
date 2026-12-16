@@ -29,7 +29,7 @@
 // Use a separate Chrome profile, a test account and fake text only.
 (() => {
   const TAG = "[GovShield spike]";
-  const VERSION = "v5.14";
+  const VERSION = "v5.17";
   const MODE = "service"; // "service" | "test"
   const DEBUG = true; // temporary: per-rewrite path + length logging, and GET logging on conversation reads
   // How long one relayed call may wait. A text send or a map read is a local, fast
@@ -749,12 +749,15 @@
       blob: new Blob([masked], { type: res.mime_type || blob.type || "" }),
       mapping: res.mapping || {},
       kind: res.kind || "",
+      detections: res.detections_count || 0,
+      fileTokens: Array.isArray(res.file_tokens) ? res.file_tokens : [],
       size_in: blob.size,
       size_out: masked.byteLength
     };
   }
 
   function uploadDone(blob, r) {
+    reportFile(r);
     note("service: masked upload " + blob.size + " -> " + r.blob.size + " bytes"
       + (r.kind ? " (" + r.kind + ")" : "")
       + ", " + Object.keys(r.mapping || {}).length + " token(s) known");
@@ -867,6 +870,8 @@
       }
     }
     if (replaced && map.size === 0) throw new Error("the local service masked text but returned an empty token map");
+
+    reportSend(texts, safe);
 
     return {
       body: replaced || adjusted ? JSON.stringify(obj) : bodyText,
@@ -1003,6 +1008,7 @@
   async function rewriteStoredResponse(resp, conversationId) {
     try {
       if (!resp || !resp.ok) return resp;
+      if (!revealOn()) return resp;           // the person sees the chat as the AI sees it
       const ct = resp.headers.get("content-type") || "";
       if (ct.indexOf("json") === -1) return resp;
       const map = await getStoredMap(conversationId);
@@ -1252,6 +1258,7 @@
 
   async function rewriteDownloadResponse(resp, conversationId, reqUrl) {
     try {
+      if (!revealOn()) { note("download: left as ChatGPT made it (original values are hidden)"); return resp; }
       if (!resp || !resp.ok) { note("download: the link request answered " + (resp && resp.status)); return resp; }
       const ct = resp.headers.get("content-type") || "";
       if (ct.indexOf("json") === -1) { note("download: the link request answered " + ct + ", not JSON"); return resp; }
@@ -1392,6 +1399,218 @@
     } catch (e) { /* the banner is best effort, the block is not */ }
   }
 
+  // Proof for the person. After a send or an upload a small panel says what GovShield masked, and
+  // "see what was sent" shows the text exactly as it left the browser: tokens, never the real values.
+  function maskedTypes(texts, safe) {
+    const counts = {};
+    let total = 0;
+    const re = /\[\[([A-Z0-9_]+)\]\]/g;
+    for (let i = 0; i < safe.length; i++) {
+      if (typeof safe[i] !== "string" || safe[i] === texts[i]) continue;
+      const orig = typeof texts[i] === "string" ? texts[i] : "";
+      let m;
+      re.lastIndex = 0;
+      while ((m = re.exec(safe[i]))) {
+        if (orig.indexOf(m[0]) !== -1) continue;          // typed by the person, not made by us
+        const type = m[1].replace(/_[0-9A-F]{1,16}$/, "");
+        counts[type] = (counts[type] || 0) + 1;
+        total++;
+      }
+    }
+    return { counts, total };
+  }
+
+  function showReport(what, total, counts, preview) {
+    try {
+      const doc = document;
+      if (!doc) return;
+      let box = doc.querySelector('[data-govshield="reports"]');
+      if (!box) {
+        box = doc.createElement("div");
+        box.setAttribute("data-govshield", "reports");
+        box.style.cssText = "position:fixed;z-index:2147483646;left:16px;bottom:16px;display:flex;"
+          + "flex-direction:column-reverse;gap:8px;max-width:min(460px,92vw)";
+        (doc.body || doc.documentElement).appendChild(box);
+      }
+      while (box.children.length >= 4) box.removeChild(box.children[0]);
+      const el = doc.createElement("div");
+      el.setAttribute("data-govshield", "report");
+      el.setAttribute("dir", "rtl");
+      el.style.cssText = "padding:10px 14px;border-radius:10px;color:#fff;background:" + (total ? "#064e3b" : "#374151")
+        + ";font:13px/1.5 system-ui,-apple-system,Segoe UI,sans-serif;box-shadow:0 6px 24px rgba(0,0,0,.35)";
+      const head = doc.createElement("div");
+      const parts = Object.keys(counts).map((k) => k + " \u00d7" + counts[k]);
+      head.textContent = "GovShield (" + what + "): "
+        + (total ? "اتحجب " + total + " عنصر حساس قبل الإرسال" + (parts.length ? " (" + parts.join("، ") + ")" : "")
+                 : "مفيش بيانات حساسة اتلاقت");
+      el.appendChild(head);
+      let timer = null;
+      const close = () => { if (timer) clearTimeout(timer); if (el.parentNode) el.parentNode.removeChild(el); };
+      const row = doc.createElement("div");
+      row.style.cssText = "margin-top:6px;display:flex;gap:8px";
+      const mkBtn = (label) => {
+        const b = doc.createElement("button");
+        b.type = "button";
+        b.textContent = label;
+        b.style.cssText = "background:rgba(255,255,255,.15);color:#fff;border:0;border-radius:6px;padding:3px 10px;cursor:pointer;font:inherit";
+        return b;
+      };
+      if (typeof preview === "string" && preview) {
+        const pre = doc.createElement("pre");
+        pre.style.cssText = "display:none;margin:8px 0 0;max-height:220px;overflow:auto;white-space:pre-wrap;"
+          + "word-break:break-word;background:rgba(0,0,0,.35);border-radius:6px;padding:8px;font:12px/1.5 ui-monospace,Consolas,monospace;direction:ltr;text-align:left";
+        pre.textContent = preview.slice(0, 4000);
+        const see = mkBtn("شوف اللي اتبعت");
+        see.addEventListener("click", () => {
+          const open = pre.style.display === "none";
+          pre.style.display = open ? "block" : "none";
+          if (timer) { clearTimeout(timer); timer = null; }
+        });
+        row.appendChild(see);
+        el.appendChild(row);
+        el.appendChild(pre);
+      } else {
+        el.appendChild(row);
+      }
+      const x = mkBtn("إغلاق");
+      x.addEventListener("click", close);
+      row.appendChild(x);
+      box.appendChild(el);
+      timer = setTimeout(close, 45000);
+    } catch (e) { /* the panel is best effort; the masking is not */ }
+  }
+
+  function reportSend(texts, safe) {
+    const r = maskedTypes(texts, safe);
+    showReport("رسالة", r.total, r.counts, safe.filter((s) => typeof s === "string" && s).join("\n\n"));
+  }
+
+  // What the masked file contains, read back from the bytes that are about to be uploaded.
+  function plainXml(s) {
+    return s.replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&amp;/g, "&");
+  }
+
+  async function filePreview(blob) {
+    try {
+      const u8 = new Uint8Array(await blob.arrayBuffer());
+      if (u8.length > 3 && u8[0] === 0x50 && u8[1] === 0x4b && u8[2] === 0x03 && u8[3] === 0x04) {
+        const entries = readZipEntries(u8) || [];
+        const lines = [];
+        const textRe = /<(?:w:t|a:t|t)(?:\s[^>]*)?>([^<]*)<\/(?:w:t|a:t|t)>/g;
+        for (const e of entries) {
+          const isStrings = /^(xl\/sharedStrings|word\/document)\.xml$|^ppt\/slides\/slide\d+\.xml$/.test(e.name);
+          const isSheet = /^xl\/worksheets\/sheet\d+\.xml$/.test(e.name);
+          if (!isStrings && !isSheet) continue;
+          if (e.method !== 0 && e.method !== 8) continue;
+          const raw = e.method === 8 ? await runStream(e.data, new DecompressionStream("deflate-raw")) : e.data;
+          const xml = new TextDecoder("utf-8").decode(raw);
+          let m;
+          if (isStrings) {
+            textRe.lastIndex = 0;
+            while ((m = textRe.exec(xml)) && lines.length < 120) if (m[1].trim()) lines.push(plainXml(m[1]));
+          } else {
+            textRe.lastIndex = 0;                       // inline strings kept inside the sheet itself
+            while ((m = textRe.exec(xml)) && lines.length < 120) if (m[1].trim()) lines.push(plainXml(m[1]));
+            const numRe = /<c\b(?![^>]*\bt="(?:s|str|inlineStr|e|b)")[^>]*>(?:<f>[^<]*<\/f>)?<v>([^<]*)<\/v>/g;
+            let k = 0;
+            while ((m = numRe.exec(xml)) && k < 60) { lines.push("[رقم] " + m[1]); k++; }
+          }
+        }
+        return lines.length ? lines.join("\n") : "";
+      }
+      const dec = new TextDecoder("utf-8", { fatal: true });
+      return dec.decode(u8.subarray(0, 8000));
+    } catch (e) {
+      return "";
+    }
+  }
+
+  async function reportFile(r) {
+    const names = Array.isArray(r.fileTokens) ? r.fileTokens : [];
+    const counts = {};
+    for (const n of names) {
+      const type = String(n).replace(/^\[\[|\]\]$/g, "").replace(/_[0-9A-F]{1,16}$/, "");
+      counts[type] = (counts[type] || 0) + 1;
+    }
+    const total = Math.max(names.length, Number(r.detections) || 0);
+    let preview = "";
+    if (r.kind === "image") {
+      preview = "الصورة اتغطّت فيها المناطق الحساسة بمربعات سودا أو رموز قبل الرفع. "
+        + "افتح الصورة المصغّرة في الشات وتأكد بعينك.";
+    } else if (r.blob) {
+      preview = await filePreview(r.blob);
+      if (preview) preview = "محتوى الملف زي ما اتبعت لـChatGPT:\n\n" + preview;
+    }
+    showReport("ملف" + (r.kind ? " " + r.kind : ""), total, counts, preview);
+  }
+
+  // The person chooses what the page shows. Default: the chat is shown the way the AI sees it, with
+  // tokens. The button below puts the original values back on this screen (reload re-renders the chat).
+  // Original values on screen need the PIN. Default and fail-safe: hidden. Only the extension can unlock
+  // (unlock.html checks the PIN); the page can only ask whether it is unlocked, open that window, or lock.
+  const SHOWN_HINT = "govshield.revealShown"; // what the last render used; only decides when to reload
+  let revealCache = false;
+  let pillRefresh = null;
+  function revealOn() { return revealCache; }
+
+  async function refreshReveal() {
+    let on = false;
+    try {
+      const r = await bridgeRequest({ op: "revealState" }, 5000);
+      on = !!(r && r.unlocked);
+    } catch (e) { on = false; }
+    revealCache = on;
+    let shown = false;
+    try { shown = localStorage.getItem(SHOWN_HINT) === "1"; } catch (e) { /* ignore */ }
+    if (shown !== on) {
+      try { localStorage.setItem(SHOWN_HINT, on ? "1" : "0"); } catch (e) { /* ignore */ }
+      location.reload();   // re-render the chat: tokens when locked, originals when unlocked
+      return;
+    }
+    if (pillRefresh) pillRefresh();
+  }
+
+  function installRevealToggle() {
+    try {
+      const make = () => {
+        const doc = document;
+        if (!doc || !doc.body || doc.querySelector('[data-govshield="reveal"]')) return !!(doc && doc.body);
+        const b = doc.createElement("button");
+        b.type = "button";
+        b.setAttribute("data-govshield", "reveal");
+        b.setAttribute("dir", "rtl");
+        const paint = () => {
+          const on = revealOn();
+          b.textContent = on ? "👁 البيانات الأصلية ظاهرة على شاشتك (الـAI ما شافهاش) · اضغط للقفل"
+                             : "🔒 بتشوف زي ما الـAI شايف · إظهار الأصل بالـPIN";
+          b.title = on ? "Lock: hide the original values again" : "Enter the PIN to show the original values on this screen only";
+          b.style.background = on ? "#92400e" : "#064e3b";
+        };
+        b.style.cssText = "position:fixed;z-index:2147483645;right:16px;bottom:16px;max-width:min(380px,70vw);"
+          + "padding:8px 12px;border:0;border-radius:999px;cursor:pointer;color:#fff"
+          + ";font:12px/1.4 system-ui,-apple-system,Segoe UI,sans-serif;box-shadow:0 4px 16px rgba(0,0,0,.35)";
+        pillRefresh = paint;
+        paint();
+        b.addEventListener("click", async () => {
+          try {
+            if (revealOn()) { await bridgeRequest({ op: "lock" }, 5000); await refreshReveal(); return; }
+            await bridgeRequest({ op: "openUnlock" }, 5000);
+            let n = 0;                                   // wait up to 2 minutes for the PIN to be entered
+            const t = setInterval(() => { if (++n > 80) clearInterval(t); else refreshReveal(); }, 1500);
+          } catch (e) { /* stays hidden */ }
+        });
+        doc.body.appendChild(b);
+        return true;
+      };
+      if (!make()) {
+        const timer = setInterval(() => { if (make()) clearInterval(timer); }, 500);
+        setTimeout(() => clearInterval(timer), 30000);
+      }
+      refreshReveal();
+      setInterval(refreshReveal, 10000);   // notices the 10 minute auto-lock
+    } catch (e) { /* the button is best effort */ }
+  }
+
   function clearBanner() {
     try {
       const doc = document;
@@ -1481,7 +1700,7 @@
         const ct = r.headers.get("content-type") || "";
         console.log(TAG, "response", r.status, ct);
         if (/text\/event-stream/.test(ct)) observeSse(r);
-        if (restoreMap && restoreMap.size > 0 && r.ok && r.body && /text\/event-stream/.test(ct)) {
+        if (revealOn() && restoreMap && restoreMap.size > 0 && r.ok && r.body && /text\/event-stream/.test(ct)) {
           return wrapWithRestore(r, restoreMap);
         }
       } catch (e) { /* ignore */ }
@@ -1737,5 +1956,6 @@
     };
   } catch (e) { /* ignore */ }
 
+  installRevealToggle();
   console.log(TAG, VERSION + " loaded (mode=" + MODE + ", DEBUG=" + DEBUG + ")");
 })();
