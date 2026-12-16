@@ -28,7 +28,7 @@ _spec = importlib.util.spec_from_file_location(
 _service = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(_service)
 
-TOKEN = "test-token"
+TOKEN = _service.TOKEN   # the token this module actually loaded (another test file may have set its own first)
 HEADERS = {"x-govshield-token": TOKEN}
 client = TestClient(_service.app)
 

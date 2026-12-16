@@ -15,6 +15,10 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 for _p in (HERE, os.path.join(BASE, "privacy-engine")):
     if _p not in sys.path:
         sys.path.insert(0, _p)
+# Real NER model is ON by default for the service (GLiNER, picked by eval/ner_bakeoff).
+# Offline + pinned; if the model or the gliner package is missing the request is BLOCKED (fail closed).
+# To turn it off on purpose: set GOVSHIELD_GLINER_MODEL=none before starting the service.
+os.environ.setdefault("GOVSHIELD_GLINER_MODEL", "urchade/gliner_multi_pii-v1")
 import pipeline  # noqa: E402
 # Uploaded files: same engines, routing lives in file_protect.py
 from file_protect import Blocked, protect_file_bytes  # noqa: E402
