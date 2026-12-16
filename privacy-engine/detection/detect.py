@@ -1,5 +1,7 @@
+import contextlib
 import os
 import re
+import threading
 
 from base import (Detection, Recognizer, RegexRecognizer,
                   egypt_nid_ok, luhn_ok, iban_ok)
@@ -9,6 +11,8 @@ from normalize import normalize as normalize_text
 from merge import merge_detections
 
 from ner import NerRecognizer, AR_MODEL, EN_MODEL, LATIN_WORD
+
+from gliner_ner import GlinerRecognizer
 
 from generic_detectors import GENERIC_RECOGNIZERS
 
@@ -43,6 +47,7 @@ REGISTRY: list[Recognizer] = [
     NameRecognizer(),
     NerRecognizer(AR_MODEL, "ner-ar"),
     NerRecognizer(EN_MODEL, "ner-en", only_if=LATIN_WORD),
+    GlinerRecognizer(),                     # أسماء وعناوين (اختياري: GOVSHIELD_GLINER_MODEL)
     RegexRecognizer("SECRET", r"\bAKIA[0-9A-Z]{16}\b", pack="core", confidence=0.99),
     RegexRecognizer("SECRET", r"\bsk-[A-Za-z0-9_\-]{20,}", pack="core", confidence=0.95),
     RegexRecognizer("SECRET",
@@ -60,11 +65,29 @@ REGISTRY.extend(EGYPT_RECOGNIZERS)
 REGISTRY.extend(PACK_RECOGNIZERS)
 
 
-def detect(text: str) -> list[Detection]:
+_LOCAL = threading.local()
+
+
+@contextlib.contextmanager
+def rules_only():
+    """Inside this block detect() skips the probabilistic recognizers (GLiNER). The output validator uses it:
+    a model that guesses must not veto a text whose real findings were already masked. It is a context, not an
+    argument, so callers (and tests) that replace detect() with a one-argument function keep working."""
+    prev = getattr(_LOCAL, "rules_only", False)
+    _LOCAL.rules_only = True
+    try:
+        yield
+    finally:
+        _LOCAL.rules_only = prev
+
+
+def detect(text: str, ml: bool = True) -> list[Detection]:
+    """ml=False skips the probabilistic recognizers (GLiNER). The output validator uses that: a model that guesses
+    must not veto a text whose real findings were already masked."""
     nt = normalize_text(text)          # أرقام عربي->إنجليزي + حذف الحروف الخفية + خريطة offsets
     found = []
     for r in REGISTRY:
-        if r.pack in ENABLED_PACKS:
+        if r.pack in ENABLED_PACKS and (ml and not getattr(_LOCAL, "rules_only", False) or not getattr(r, "probabilistic", False)):
             found.extend(r.find(nt.text, nt.text))
 
     # رجّعي كل كشف لمكانه في النص الأصلي (عشان الـmasking يمسح الصح)
