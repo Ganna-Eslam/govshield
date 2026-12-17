@@ -1,0 +1,14 @@
+# Build-only environment. Install the pinned Windows CPU torch wheel first (see batch).
+pyinstaller==6.22.3
+pyinstaller-hooks-contrib==2026.11
+transformers==4.57.6
+huggingface-hub==0.36.2
+fastapi==0.162.5
+uvicorn==0.54.0
+python-multipart==0.0.32
+cryptography==51.0.1
+openpyxl==3.1.5
+Pillow==12.3.0
+pytesseract==0.3.13
+# PDF pages without PyMuPDF (AGPL). pypdfium2 is BSD/Apache and ships its own pdfium build.
+pypdfium2==5.15.2

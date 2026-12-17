@@ -70,6 +70,7 @@
   const NOISY_HOSTS = ["ab.chatgpt.com", "bzr.openai.com"];
   let sizeFix = null; // test mode only: { from, to } for the PINEAPPLE upload hook
   const uploadFixes = new Map(); // upload id (hex) -> { from, to, name } for every masked upload
+  const padTargets = [];   // text uploads: the size declared to the server, waiting for the PUT
   const uploadTokens = new Map(); // test mode only: token -> original text
   let fileTransport = null; // self-test override: setFileTransport(payload => Promise<serviceJson>)
   let lastBlock = ""; // last reason a send was stopped, for the self-test page and debugging
@@ -750,6 +751,23 @@
       + ", " + Object.keys(r.mapping || {}).length + " token(s) known");
   }
 
+  // A text or spreadsheet file is declared to the server before its bytes are sent.
+  // Masking replaces values with tokens, so the masked copy is a different length and
+  // the upload is refused. For those types the declared size is raised in the POST that
+  // starts the upload, and the masked bytes are padded with spaces up to it.
+  function padTextUpload(blob) {
+    try {
+      const target = padTargets.length ? padTargets.shift() : 0;
+      if (!target || !blob || blob.size >= target) return blob;
+      const pad = new Uint8Array(target - blob.size);
+      pad.fill(32);
+      note("text upload padded " + blob.size + " -> " + target + " bytes");
+      return new Blob([blob, pad], { type: blob.type || "text/plain" });
+    } catch (e) {
+      return blob;
+    }
+  }
+
   function handleUploadXhr(xhr, args, blob, upId) {
     if (MODE === "test") { // the v4.2 hook, unchanged
       blob.text().then((t) => {
@@ -770,7 +788,7 @@
         recordUploadFix(upId, blob.size, r.blob.size, "");
         uploadDone(blob, r);
         clearBanner();
-        xs.call(xhr, r.blob);
+        xs.call(xhr, padTextUpload(r.blob));
       },
       (err) => {
         try { xhr.abort(); } catch (e) { /* ignore */ }
@@ -785,7 +803,7 @@
         recordUploadFix(upId, blob.size, r.blob.size, "");
         uploadDone(blob, r);
         clearBanner();
-        return origFetch.call(ctx, input, Object.assign({}, init, { body: r.blob }));
+        return origFetch.call(ctx, input, Object.assign({}, init, { body: padTextUpload(r.blob) }));
       },
       (err) => {
         blockReason(err);
@@ -1199,6 +1217,20 @@
         if (method === "PUT" && u.host.endsWith(UPLOAD_HOST_SUFFIX) && init && init.body instanceof Blob) {
           const putId = uploadIdOf(u);
           if (putId) return maskUploadFetch(this, input, init, init.body, putId);
+        }
+        if (method === "POST" && u.pathname === "/backend-api/files" && hasStr) {
+          try {
+            const o = JSON.parse(init.body);
+            const mt = String((o && (o.mime_type || o.client_resolved_mime_type)) || "");
+            if (o && typeof o.file_size === "number"
+                && /^(text\/|application\/csv|application\/vnd\.ms-excel|application\/vnd\.openxmlformats-officedocument\.spreadsheetml\.sheet)/i.test(mt)) {
+              const target = o.file_size + Math.max(65536, Math.ceil(o.file_size / 2));
+              o.file_size = target;
+              padTargets.push(target);
+              args = [input, Object.assign({}, init, { body: JSON.stringify(o) })];
+              note("text upload: declared " + target + " bytes so the masked copy fits");
+            }
+          } catch (e) { /* leave the request alone */ }
         }
         if (trimSlash(u.pathname) === CONV_PATH && method === "POST") {
           isConv = true;
