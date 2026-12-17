@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "filters": [{"column": "col_4", "op": "gte", "value": "10000"}],
+  "metrics": [
+    {"op": "count", "as": "n"},
+    {"op": "min", "column": "col_4", "as": "lowest"},
+    {"op": "max", "column": "col_4", "as": "highest"},
+    {"op": "median", "column": "col_4", "as": "median_salary"},
+    {"op": "max", "column": "col_5", "as": "latest_hire"}
+  ]
+}

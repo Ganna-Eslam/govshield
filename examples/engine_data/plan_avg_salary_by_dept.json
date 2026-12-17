@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "filters": [{"column": "col_3", "op": "ne", "value": "الإسكندرية"}],
+  "group_by": ["col_2"],
+  "metrics": [
+    {"op": "count", "as": "employees"},
+    {"op": "avg", "column": "col_4", "as": "avg_salary"},
+    {"op": "pct_of_total", "column": "col_4", "as": "salary_share"}
+  ],
+  "order_by": [{"by": "avg_salary", "direction": "desc"}],
+  "limit": 10
+}
