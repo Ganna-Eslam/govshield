@@ -293,7 +293,7 @@ def test_fallback_classifier_is_conservative():
 
 
 def test_from_dataframe_end_to_end_with_example_table():
-    ex = pathlib.Path(__file__).resolve().parents[2] / "engine-data" / "examples" / "employees_ar.csv"
+    ex = pathlib.Path(__file__).resolve().parents[2] / "examples" / "engine_data" / "employees_ar.csv"
     df = pd.read_csv(ex, dtype=str, keep_default_na=False)
     schema = TableSchema.from_dataframe(df, classify_column)
     kinds = {a: v["kind"] for a, v in schema.with_safe_labels(fake_detect).public_view().items()}
