@@ -3,6 +3,9 @@ __pycache__/
 *.pyc
 .venv/
 .env
+venv/
+.govshield-build/
+.govshield-pilot-dist/
 
 # Node
 node_modules/

@@ -20,7 +20,18 @@
 
 const SERVICE_URL = "http://127.0.0.1:8000/api/v1/protect/text";
 const FILE_URL = "http://127.0.0.1:8000/api/v1/protect/file";
-const SERVICE_TOKEN = "dev-local-token"; // must match GOVSHIELD_TOKEN when the service starts
+const DEV_SERVICE_TOKEN = "dev-local-token"; // stripped from the Windows pilot ZIP
+const CONFIG_TOKEN = "gs.serviceToken";
+const configPrivate = chrome.storage.local.setAccessLevel({ accessLevel: "TRUSTED_CONTEXTS" })
+  .then(() => true, () => false);
+
+async function getServiceToken() {
+  if (!await configPrivate) throw new Error("GovShield could not secure its local settings. Update Chrome or ask IT.");
+  const stored = (await chrome.storage.local.get(CONFIG_TOKEN))[CONFIG_TOKEN];
+  if (typeof stored === "string" && stored !== "") return stored;
+  if (DEV_SERVICE_TOKEN) return DEV_SERVICE_TOKEN;
+  throw new Error("GovShield token missing. Open Extension options and paste the token from the GovShield window.");
+}
 // Every limit here is a stop for a service that has stopped answering, not a
 // budget for the work. Masking runs the NER models on the local machine, and a
 // single picture runs Tesseract four times, so a slow machine needs room: a card
@@ -76,13 +87,14 @@ async function maskTexts(texts, conversationId) {
     include_mapping: true
   };
 
+  const serviceToken = await getServiceToken();
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), TIMEOUT_MS);
   let res;
   try {
     res = await fetch(SERVICE_URL, {
       method: "POST",
-      headers: { "content-type": "application/json", "x-govshield-token": SERVICE_TOKEN },
+      headers: { "content-type": "application/json", "x-govshield-token": serviceToken },
       body: JSON.stringify(body),
       signal: ctrl.signal
     });
@@ -96,7 +108,7 @@ async function maskTexts(texts, conversationId) {
     clearTimeout(timer);
   }
 
-  if (res.status === 401) throw new Error("the local GovShield service rejected the token (check GOVSHIELD_TOKEN and SERVICE_TOKEN)");
+  if (res.status === 401) throw new Error("the local GovShield service rejected the token. Paste the token from the running GovShield window into Extension options.");
   if (!res.ok) throw new Error("the local GovShield service answered HTTP " + res.status);
 
   let data;
@@ -165,13 +177,14 @@ async function maskFile(msg) {
   form.append("mode", "token");
   form.append("file", new Blob([bytes], { type: mime }), msg.name || "upload");
 
+  const serviceToken = await getServiceToken();
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), limit);
   let res;
   try {
     res = await fetch(FILE_URL, {
       method: "POST",
-      headers: { "x-govshield-token": SERVICE_TOKEN },
+      headers: { "x-govshield-token": serviceToken },
       body: form,
       signal: ctrl.signal
     });
@@ -185,7 +198,7 @@ async function maskFile(msg) {
     clearTimeout(timer);
   }
 
-  if (res.status === 401) throw new Error("the local GovShield service rejected the token (check GOVSHIELD_TOKEN and SERVICE_TOKEN)");
+  if (res.status === 401) throw new Error("the local GovShield service rejected the token. Paste the token from the running GovShield window into Extension options.");
   if (!res.ok) throw new Error("the local GovShield service answered HTTP " + res.status);
 
   let data;
