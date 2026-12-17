@@ -63,6 +63,9 @@ _RULES_RAW = [
     ("PERSON", ["name", "fullname", "full name", "first name", "last name", "firstname",
                 "lastname", "surname", "username", "user name", "اسم", "عميل", "موظف",
                 "مواطن", "مريض"]),
+    ("EMPLOYEE_ID", ["employee id", "employee no", "employee number", "employee code", "emp id", "emp no", "staff id", "staff no", "badge no", "رقم الموظف", "كود الموظف"]),
+    ("ACCOUNT_NO", ["account no", "account num", "acct no", "acct num", "bank account no", "رقم الحساب"]),
+    ("INVOICE_NO", ["invoice no", "invoice number", "invoice id", "invoice code", "رقم الفاتورة", "كود الفاتورة"])
 ]
 RULES = [(t, [_hnorm(k) for k in kws]) for t, kws in _RULES_RAW]
 

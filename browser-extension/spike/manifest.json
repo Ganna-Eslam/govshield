@@ -5,6 +5,7 @@
   "description": "Masks a chat message with the local GovShield service before it leaves the page, and restores the streamed reply and the stored conversation. Dev profile only.",
   "permissions": ["storage"],
   "host_permissions": ["http://127.0.0.1/*"],
+  "options_ui": { "page": "options.html", "open_in_tab": true },
   "background": {
     "service_worker": "background.js"
   },

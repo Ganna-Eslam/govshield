@@ -709,11 +709,11 @@ def _pdf_pages_text(raw: bytes):
     finally:
         doc.close()
 
-    # A page with almost no text is a scan. A page with Arabic text also takes
-    # the scan path: writing Arabic back into a PDF as text loses the shaping
-    # and the text layer comes back scrambled, so tokens would not be readable.
-    needs_ocr = any(len(re.sub(r"\s+", "", t)) < 25 for t in texts) or \
-        any(re.search(r"[\u0600-\u06FF]", t) for t in texts)
+    # A page with almost no text is a scan. Arabic text is no longer forced onto
+    # the scan path: the token that replaces a value is plain ASCII, so nothing
+    # Arabic is written back, and _find_value_rects locates the value in a text
+    # layer that stores presentation forms.
+    needs_ocr = any(len(re.sub(r"\s+", "", t)) < 25 for t in texts)
     return texts, pages, needs_ocr
 
 
@@ -724,6 +724,78 @@ def _fit_size(token: str, rect, start: float = 9.0, floor: float = 5.0) -> float
     while size > floor and pymupdf.get_text_length(token, fontname="helv", fontsize=size) > width:
         size -= 0.5
     return size
+
+
+_ARABIC_FOLD = str.maketrans({"\u0623": "\u0627", "\u0625": "\u0627", "\u0622": "\u0627",
+                            "\u0649": "\u064a", "\u0629": "\u0647"})
+
+
+def _pdf_norm(text: str) -> str:
+    """Comparable form of a PDF word or value: presentation forms folded to letters,
+    invisible marks dropped, Arabic digits to ASCII, alef/ya/ta unified, no spaces."""
+    import unicodedata
+
+    s = unicodedata.normalize("NFKC", text or "")
+    s = re.sub(r"[\u200b-\u200f\u202a-\u202e\ufeff\u0640]", "", s)
+    s = re.sub(r"[\u064b-\u0652]", "", s)
+    s = s.translate(_ARABIC_FOLD)
+    return re.sub(r"\s+", "", s).lower()
+
+
+def _find_value_rects(page, value: str):
+    """Rects covering `value` in a text layer that page.search_for cannot match.
+
+    A PDF that stores Arabic as presentation forms (and splits words at ligatures)
+    is invisible to search_for, so the words of each line are joined in their
+    normalised form and the value is located in that joined string. The rects of
+    the words the value covers are returned, or [] when it is not there."""
+    import pymupdf
+
+    target = _pdf_norm(value)
+    if not target:
+        return []
+    try:
+        words = page.get_text("words")
+    except Exception:
+        return []
+    lines = {}
+    for w in words:
+        lines.setdefault((w[5], w[6]), []).append(w)
+    found = []
+    for key in sorted(lines):
+        group = lines[key]
+        starts, joined = [], ""
+        for w in group:
+            piece = _pdf_norm(w[4])
+            starts.append((len(joined), len(joined) + len(piece)))
+            joined += piece
+        pos = joined.find(target)
+        while pos >= 0:
+            end = pos + len(target)
+            hit = [w for w, (a, b) in zip(group, starts) if b > pos and a < end]
+            if hit:
+                found.append(pymupdf.Rect(min(h[0] for h in hit), min(h[1] for h in hit),
+                                          max(h[2] for h in hit), max(h[3] for h in hit)))
+            pos = joined.find(target, pos + 1)
+    return found
+
+
+def _pad_pdf(data: bytes, target: int) -> bytes:
+    """Grow a finished PDF to exactly `target` bytes without breaking it.
+
+    The upload declares the file size before the bytes are sent, so a masked copy
+    that came out shorter would be refused. The padding is a comment line placed
+    just before the final %%EOF, which the format allows between sections and
+    which leaves every offset in the file untouched."""
+    gap = target - len(data)
+    if gap <= 0:
+        return data
+    if gap < 3:
+        return data + b"\n" * gap
+    end = data.rfind(b"%%EOF")
+    if end < 0:
+        return data + b"\n" * gap
+    return data[:end] + b"%" + b"x" * (gap - 2) + b"\n" + data[end:]
 
 
 def _protect_pdf_text(raw: bytes, pages_text):
@@ -746,7 +818,7 @@ def _protect_pdf_text(raw: bytes, pages_text):
                 token = by_value.get(value)
                 if not token:
                     continue
-                rects = page.search_for(value)
+                rects = page.search_for(value) or _find_value_rects(page, value)
                 if not rects:
                     raise NeedsOcr()
                 for rect in rects:
@@ -763,6 +835,7 @@ def _protect_pdf_text(raw: bytes, pages_text):
     finally:
         doc.close()
     _verify_pdf(out, mapping)
+    out = _pad_pdf(out, len(raw))
     notes = ["values redacted in place, tokens left as text"]
     if checked_imgs or masked_imgs:
         notes.append("%d picture(s) checked, %d masked, %d left as they were"
