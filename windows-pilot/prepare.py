@@ -15,6 +15,12 @@ MODELS = (
     ('dslim/bert-base-NER', 'd1a3e8f13f8c3566299d95fcfc9a8d2382a9affc',
      'model.safetensors', ('added_tokens.json',)),
 )
+# The two GLiNER models are copied as whole snapshots from this computer's Hugging Face cache (the
+# same cache the service uses when you run it from the repository), at exactly the pinned commits.
+GLINER_MODELS = {
+    'urchade/gliner_multi_pii-v1': '1fcf13e85f4eef5394e1fcd406cf2ca9ea82351d',
+    'microsoft/mdeberta-v3-base': 'a0484667b22365f84929a935b5e50a51f71f159d',
+}
 COMMON = ('config.json', 'vocab.txt', 'tokenizer_config.json', 'special_tokens_map.json', 'README.md')
 
 
@@ -30,11 +36,11 @@ def _digest(f):
     return h.hexdigest()
 
 
-def stage_models(build):
+def _stage_bert_models(build):
     from huggingface_hub import HfApi, hf_hub_download
 
     lock = json.loads((ROOT / 'privacy-engine/models.lock.json').read_text(encoding='utf-8'))['models']
-    if lock != {repo: revision for repo, revision, _, _ in MODELS}:
+    if lock != {**{repo: revision for repo, revision, _, _ in MODELS}, **GLINER_MODELS}:
         raise SystemExit('The model lock changed. Review the pilot build file selection first.')
     stamp = build / 'model-files.json'
     cache = build / 'models'
@@ -70,6 +76,48 @@ def stage_models(build):
             manifest[(dest / filename).as_posix()] = sha
         print(f'ok  {repo} @ {revision}', flush=True)
     stamp.write_text(json.dumps(manifest, indent=2), encoding='utf-8')
+
+
+def _hf_cache():
+    import os
+    for key in ('HF_HUB_CACHE', 'HUGGINGFACE_HUB_CACHE'):
+        if os.environ.get(key):
+            return Path(os.environ[key])
+    return Path(os.environ.get('HF_HOME') or Path.home() / '.cache' / 'huggingface') / 'hub'
+
+
+def stage_gliner(build):
+    """Copy the two pinned GLiNER snapshots next to the other models. Fails if one is missing."""
+    cache = build / 'models'
+    source = _hf_cache()
+    manifest = {}
+    for repo, revision in GLINER_MODELS.items():
+        folder = 'models--' + repo.replace('/', '--')
+        snap = source / folder / 'snapshots' / revision
+        if not snap.is_dir():
+            raise SystemExit(f'{repo} @ {revision} is not in {source}. Run GovShield once with '
+                             'GOVSHIELD_GLINER_MODEL set (online download) or copy the cache folder here.')
+        dest = cache / folder / 'snapshots' / revision
+        if dest.exists():
+            shutil.rmtree(dest)
+        shutil.copytree(snap, dest, symlinks=False)      # real files, no symlinks
+        refs = cache / folder / 'refs'
+        refs.mkdir(parents=True, exist_ok=True)
+        (refs / 'main').write_text(revision, encoding='ascii')   # GLiNER checks the encoder's ref
+        files = [p for p in dest.rglob('*') if p.is_file()]
+        if not files:
+            raise SystemExit(f'{repo}: the copied snapshot is empty.')
+        for p in files:
+            manifest[p.relative_to(cache).as_posix()] = digest(p)
+        print(f'ok  {repo} @ {revision} ({len(files)} files)', flush=True)
+    if not (cache / 'models--urchade--gliner_multi_pii-v1/snapshots' / GLINER_MODELS['urchade/gliner_multi_pii-v1'] / 'gliner_config.json').is_file():
+        raise SystemExit('gliner_config.json is missing from the GLiNER snapshot.')
+    (build / 'gliner-files.json').write_text(json.dumps(manifest, indent=2), encoding='utf-8')
+
+
+def stage_models(build):
+    _stage_bert_models(build)      # wipes and refills the cache, so GLiNER is copied after it
+    stage_gliner(build)
 
 
 def stage_app(destination):
@@ -123,21 +171,25 @@ def stage_release(dist, full=False):
     stage_app(pilot)
     extension = pilot / 'ChromeExtension'
     extension.mkdir()
-    source = ROOT / 'browser-extension/spike'
-    for name in ('bridge.js', 'probe-main.js', 'options.html', 'options.js'):
-        shutil.copyfile(source / name, extension / name)
+    # The current extension (ChatGPT + Gemini, PIN, masked PDF viewer, automatic pairing).
+    # Its manifest "key" stays: it fixes the extension ID the service pairs with.
+    source = ROOT / 'browser-extension/chrome'
+    skip = {'INSTALL_AR.txt'}
+    for item in source.iterdir():
+        if item.name in skip:
+            continue
+        if item.is_dir():
+            shutil.copytree(item, extension / item.name)
+        else:
+            shutil.copyfile(item, extension / item.name)
     manifest = json.loads((source / 'manifest.json').read_text(encoding='utf-8'))
+    if 'key' not in manifest:
+        raise SystemExit('The extension manifest has no key; pairing would not recognise it.')
     manifest['name'] = 'GovShield Full (Local Only)' if full else 'GovShield Pilot'
-    manifest['description'] = 'GovShield Windows pilot for ChatGPT. Use a separate test profile and fake data only.'
     (extension / 'manifest.json').write_text(json.dumps(manifest, indent=2) + '\n', encoding='utf-8')
-    bg = (source / 'background.js').read_text(encoding='utf-8')
-    old = 'const DEV_SERVICE_TOKEN = "dev-local-token";'
-    if bg.count(old) != 1:
-        raise SystemExit('Extension token setting differs from the pilot patch; not packaging it.')
-    bg = bg.replace(old, 'const DEV_SERVICE_TOKEN = null;')
-    if 'dev-local-token' in bg:
-        raise SystemExit('A dev token remains in the pilot extension; not packaging it.')
-    (extension / 'background.js').write_text(bg, encoding='utf-8')
+    for js in extension.glob('*.js'):
+        if 'dev-local-token' in js.read_text(encoding='utf-8'):
+            raise SystemExit('A dev token remains in the pilot extension; not packaging it.')
     for name in (('RUN_GOVSHIELD.bat',) if full else ('RUN_GOVSHIELD.bat', 'INSTALL_FOR_USERS.html', 'INSTALL_FOR_USERS.md')):
         source_file = ROOT / name if name.endswith('.md') else Path(__file__).parent / name
         shutil.copyfile(source_file, pilot / name)
@@ -198,10 +250,10 @@ def smoke(full=False):
     # the full build should reach the real parser and refuse the invalid PDF.
     pdf = ''.join(parts).replace(text, '%PDF-1.7\nsynthetic invalid PDF')
     answer = req('/protect/file', pdf.encode(), f'multipart/form-data; boundary={boundary}')
-    expected = 'PDF files are not supported' if not full else 'PDF could not be opened'
-    if answer.get('status') != 'blocked' or expected not in answer.get('reason', ''):
-        raise SystemExit('FAIL: unexpected PDF response for this build variant.')
-    print('PASS: PDF variant behavior matches the selected build.')
+    # PDFs now go through the PyMuPDF-free path in both variants: a broken PDF must be refused, not sent.
+    if answer.get('status') != 'blocked' or not answer.get('reason'):
+        raise SystemExit('FAIL: an invalid PDF was not refused.')
+    print('PASS: an invalid PDF is refused with a reason.')
 
 
 if __name__ == '__main__':

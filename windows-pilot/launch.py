@@ -127,6 +127,7 @@ def main():
     token = local_token(Path(os.environ['LOCALAPPDATA']) / 'GovShield')
     for key in ('GOVSHIELD_NER_MODEL', 'GOVSHIELD_NER_MODEL_EN'):
         os.environ.pop(key, None)
+    os.environ['GOVSHIELD_GLINER_MODEL'] = 'urchade/gliner_multi_pii-v1'   # the bundled, pinned model
     os.environ.update(GOVSHIELD_TOKEN=token, HF_HUB_CACHE=str(cache), HF_HUB_OFFLINE='1',
                       TRANSFORMERS_OFFLINE='1', GOVSHIELD_OFFLINE='1',
                       HF_HUB_DISABLE_IMPLICIT_TOKEN='1',
@@ -136,7 +137,7 @@ def main():
     # Transformers gives the legacy cache alias precedence over HF_HUB_CACHE.
     for key in ('TRANSFORMERS_CACHE', 'PYTORCH_TRANSFORMERS_CACHE', 'PYTORCH_PRETRAINED_BERT_CACHE'):
         os.environ.pop(key, None)
-    label = 'Pilot (PDF disabled)' if variant == 'pilot' else 'Full (local only, do not redistribute)'
+    label = 'Pilot' if variant == 'pilot' else 'Full (local only, do not redistribute)'
     print(f'GovShield | {label}\nStarting the local service. Please wait for READY.', flush=True)
     if os.name == 'nt':
         show_token(token)
@@ -144,24 +145,14 @@ def main():
         os.environ['GOVSHIELD_OCR_LANGS'] = 'ara+eng'
     import uvicorn
     from main import SERVICE_POLICY, app
-    if variant == 'pilot':
-        import main as service
-        # This gate is part of the launcher, not an edit to masking code. The
-        # existing endpoint catches Blocked, and the extension sees its reason.
-        import file_protect
-        protect_upload = file_protect.protect_file_bytes
-
-        def pilot_upload(raw, mime='', mode='token', filename=''):
-            if (raw[:1024].find(b'%PDF-') >= 0 or filename.rstrip().lower().endswith('.pdf')
-                    or (mime or '').split(';', 1)[0].strip().lower() in ('application/pdf', 'application/x-pdf')):
-                raise file_protect.Blocked('PDF files are not supported in GovShield Pilot. This file was not sent.')
-            return protect_upload(raw, mime, mode, filename)
-
-        service.protect_file_bytes = pilot_upload
+    # PDFs are handled by the repository's PyMuPDF-free path (pypdfium2, bundled): no gate here.
     from ner import _get_pipe, load_lock
     from pipeline import close_session, protect
-    print('Loading the two bundled name models offline...', flush=True)
+    print('Loading the bundled name models offline...', flush=True)
+    gliner_models = {'urchade/gliner_multi_pii-v1', 'microsoft/mdeberta-v3-base'}
     for name in load_lock():
+        if name in gliner_models:
+            continue                  # GLiNER loads itself on the warm-up request below
         _get_pipe(name)  # Check real model loading before the public health endpoint starts.
     r = protect('warm up: Ahmed Hassan, 01012345678 \u0623\u062d\u0645\u062f \u062d\u0633\u0646', policy=SERVICE_POLICY)
     if r.get('status') != 'protected' or '01012345678' in r.get('safe_text', ''):

@@ -69,7 +69,7 @@ async function fetchPaired(url, init, token) {
 // single picture runs Tesseract four times, so a slow machine needs room: a card
 // measured 4.7 s here and can be several times that on an old laptop.
 const TIMEOUT_MS = 20000;          // one typed message
-const FILE_TIMEOUT_MS = 90000;     // a text or spreadsheet file
+const FILE_TIMEOUT_MS = 270000;    // a text or spreadsheet file (every distinct cell goes through the models)
 const FILE_TIMEOUT_SLOW_MS = 270000; // a picture or a PDF, i.e. OCR
 
 const MAP_KEY = "gs.maps";

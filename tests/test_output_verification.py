@@ -72,6 +72,24 @@ def test_csv_direct(tmp):
     print("csv check OK")
 
 
+def test_token_hex_is_not_a_leak(tmp):
+    # the token's own random hex can contain a short original value by chance
+    mapping = {"[[ADDRESS_401C482005C2]]": "48200"}
+    ok = os.path.join(tmp, "tokenhex.csv")
+    with open(ok, "w", encoding="utf-8-sig", newline="") as f:
+        f.write("a,b\n[[ADDRESS_401C482005C2]],1\n")
+    file_masker._verify_output(ok, mapping)          # must not raise
+    bad = os.path.join(tmp, "plain.csv")
+    with open(bad, "w", encoding="utf-8-sig", newline="") as f:
+        f.write("a,b\n[[ADDRESS_401C482005C2]],48200\n")
+    try:
+        file_masker._verify_output(bad, mapping)
+        raise AssertionError("a real leak next to a token was NOT detected")
+    except LeakDetected:
+        pass
+    print("token hex is not a leak OK")
+
+
 def test_source_never_deleted(tmp):
     src = os.path.join(tmp, "s.xlsx")
     make_src(src)
@@ -88,5 +106,6 @@ if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as tmp:
         test_net_catches_unprotected_place(tmp)
         test_csv_direct(tmp)
+        test_token_hex_is_not_a_leak(tmp)
         test_source_never_deleted(tmp)
     print("PASSED")

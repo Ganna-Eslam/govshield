@@ -15,13 +15,13 @@
 </style>
 <main>
 <h1>تشغيل GovShield على ويندوز</h1>
-<p>نسخة تجربة لـ ChatGPT على Chrome وWindows 10 أو 11 (جهاز Intel أو AMD، نسخة 64 بت). مش محتاج Python ولا حساب في Chrome Web Store. استخدم حساب اختبار وبيانات وهمية فقط، مش بيانات شغل.</p>
+<p>نسخة تجربة لـ ChatGPT وGemini على Chrome وWindows 10 أو 11 (جهاز Intel أو AMD، نسخة 64 بت). مش محتاج Python ولا حساب في Chrome Web Store. استخدم حساب اختبار وبيانات وهمية فقط، مش بيانات شغل.</p>
 <ol>
 <li><b>فك الملف كله.</b> دوس كليك يمين على <code dir="ltr">GovShield-Windows-Pilot.zip</code> واختار <b>Extract All</b>. افتح مجلد <code dir="ltr">GovShield</code> الناتج. متشغّلش التطبيق من جوه الملف المضغوط، ومتطلعش <code dir="ltr">GovShield.exe</code> لوحده.</li>
 <li><b>شغّل التطبيق.</b> افتح <code dir="ltr">RUN_GOVSHIELD.bat</code> واستنى لحد ما يظهر <code dir="ltr">READY</code> و<code dir="ltr">status: ok</code>. سيب النافذة مفتوحة. كود الربط بيتنسخ؛ لو النسخ ما اشتغلش، انسخ السطر اللي تحت <code dir="ltr">GOVSHIELD TOKEN</code> يدويًا. الموديلات مع النسخة، فمش هتحتاج تنزّلها أول مرة.</li>
 <li><b>حمّل الإضافة.</b> من صورة البروفايل في Chrome اختار <b>Add</b> وافتح بروفايل جديد منفصل. فيه افتح <code dir="ltr">chrome://extensions</code>، شغّل <b>Developer mode</b>، دوس <b>Load unpacked</b>، واختار مجلد <code dir="ltr">ChromeExtension</code> جوه <code dir="ltr">GovShield</code>. لو الزر مش موجود أو Chrome رفض الإضافة، متكمّلش الاختبار؛ كلم مسؤول الـ IT علشان يراجع سياسة الإضافات. متعطّلش أي حماية.</li>
-<li><b>اربط الإضافة.</b> في نفس صفحة الإضافات، افتح <b>Details</b> على كارت <b>GovShield Pilot</b>، وبعدها <b>Extension options</b>. الصق الكود بـ <code dir="ltr">Ctrl+V</code> ودوس <b>احفظ الكود</b>. المفروض تشوف رسالة إن الكود اتحفظ. متبعتش الكود في رسالة أو لقطة شاشة.</li>
+<li><b>اربط الإضافة.</b> الربط بيتم لوحده أول رسالة بعد ما يظهر <code dir="ltr">READY</code>، ومش محتاج تلصق أي كود. لو ظهرت رسالة إن الكود ناقص، افتح <b>Extension options</b> والصق الكود من نافذة التطبيق بـ <code dir="ltr">Ctrl+V</code> (متبعتوش في رسالة أو لقطة شاشة).</li>
 <li><b>جرّب برقم وهمي.</b> افتح <code dir="ltr">http://127.0.0.1:8000/api/v1/health</code>؛ المفروض يظهر <code dir="ltr">{&quot;status&quot;:&quot;ok&quot;}</code>. بعد كده افتح <code dir="ltr">chatgpt.com</code> بحساب اختبار (لو مفتوح، دوس <code dir="ltr">F5</code>). جرّب: <code dir="ltr">Repeat this fake phone number: 01012345678</code>. لو ظهر تحذير أحمر، أو الخدمة مش جاهزة أو الإضافة مش شغالة، وقف الاختبار. ظهور الرقم في الرد لوحده مش دليل إن الرقم اتغطّى؛ اسأل صاحب النسخة لو محتاج تتأكد إن الرقم اتغطّى. استخدم بيانات وهمية بس.</li>
 </ol>
-<aside>ملفات PDF مش مدعومة في نسخة Pilot. قراءة الصور بالعربي والإنجليزي موجودة مع النسخة، من غير تثبيت تاني. عشان تجرّب صورة وهمية، استنى ظهور <code dir="ltr">OCR READY (bundled)</code>. لو Windows منع تشغيل النسخة، ابعت رسالة الخطأ لصاحب النسخة أو الـ IT من غير الكود؛ متتخطّاش المنع.</aside>
+<aside>ملفات PDF مدعومة: كل صفحة بتتقرا كصورة وبتتحجب البيانات الحساسة، والملف الناتج صفحات صور (النص مش قابل للتحديد). قراءة الصور بالعربي والإنجليزي موجودة مع النسخة، من غير تثبيت تاني. عشان تجرّب صورة أو PDF وهمي، استنى ظهور <code dir="ltr">OCR READY (bundled)</code>. لو Windows منع تشغيل النسخة، ابعت رسالة الخطأ لصاحب النسخة أو الـ IT من غير الكود؛ متتخطّاش المنع.</aside>
 </main>
