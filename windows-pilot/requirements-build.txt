@@ -12,3 +12,8 @@ Pillow==12.3.0
 pytesseract==0.3.13
 # PDF pages without PyMuPDF (AGPL). pypdfium2 is BSD/Apache and ships its own pdfium build.
 pypdfium2==5.15.2
+# GLiNER names/addresses model (same version as tested on the dev machine) and the tokenizer it needs.
+gliner==0.2.30
+sentencepiece
+# DeBERTa tokenizer conversion (needed by GLiNER's encoder) fails without it.
+protobuf==7.36.2

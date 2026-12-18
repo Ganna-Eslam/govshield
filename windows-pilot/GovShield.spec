@@ -32,9 +32,23 @@ for dist in ('torch', 'transformers', 'huggingface-hub', 'tokenizers', 'safetens
 pdf_datas, pdf_binaries, pdf_hidden = collect_all('pypdfium2')
 pdf2_datas, pdf2_binaries, pdf2_hidden = collect_all('pypdfium2_raw')
 datas += pdf_datas + pdf2_datas
-binaries = pdf_binaries + pdf2_binaries
+# GLiNER (names and addresses) and the encoder tokenizer it loads.
+gl_datas, gl_binaries, gl_hidden = collect_all('gliner')
+gl_hidden += collect_submodules('google.protobuf')
+datas += gl_datas + copy_metadata('gliner')
+for dist in ('sentencepiece', 'protobuf'):
+    try:
+        datas += copy_metadata(dist)
+    except Exception:
+        pass
+binaries = pdf_binaries + pdf2_binaries + gl_binaries
 
-hidden = collect_submodules('uvicorn') + pdf_hidden + pdf2_hidden + [
+hidden = collect_submodules('uvicorn') + pdf_hidden + pdf2_hidden + gl_hidden + [
+    'sentencepiece',
+    'transformers.models.deberta_v2.configuration_deberta_v2',
+    'transformers.models.deberta_v2.modeling_deberta_v2',
+    'transformers.models.deberta_v2.tokenization_deberta_v2',
+    'transformers.models.deberta_v2.tokenization_deberta_v2_fast',
     'transformers.models.auto.configuration_auto',
     'transformers.models.auto.modeling_auto',
     'transformers.models.auto.tokenization_auto',
@@ -52,7 +66,7 @@ a = Analysis([str(here / 'launch.py')], pathex=[str(p) for p in paths],
              binaries=binaries, datas=datas, hiddenimports=hidden,
              excludes=['tensorflow', 'torchvision', 'torchaudio', 'streamlit', 'IPython', 'pytest']
                       + ([] if full else ['pymupdf', 'fitz']),
-             module_collection_mode={'transformers': 'pyz+py', 'torch': 'pyz+py'})
+             module_collection_mode={'transformers': 'pyz+py', 'torch': 'pyz+py', 'gliner': 'pyz+py'})
 # Keep third-party native and Python dependencies, not our app source. Otherwise
 # the frozen importer can load old copies even when a replacement app is present.
 app_modules = {p.stem for directory in paths for p in directory.glob('*.py')}

@@ -317,6 +317,7 @@ def _sweep(text: str, by_value: dict) -> str:
 # random per process, so tokens from two runs cannot be linked to each other.
 _TOKEN_KEY = os.urandom(16)
 _TOKEN_RE = re.compile(r"\[\[([A-Z_]+)_([0-9A-F]{4,8})\]\]")
+_ANY_TOKEN_RE = re.compile(r"\[\[[A-Z][A-Z_]*_[0-9A-F]{1,64}\]\]")
 _BLOCK = "\u2588"
 
 
@@ -422,7 +423,9 @@ def _check_integrity(safe: str, mapping: dict):
     never says which: a refusal is written to a log and shown to the user, and the
     value itself must not travel there.
     """
-    norm_safe = normalize(safe)
+    # tokens are random hex, so a short original (48200) can sit inside one by chance;
+    # a token is not a leak, so the sweep looks at the text with the tokens taken out
+    norm_safe = _ANY_TOKEN_RE.sub("\x00", normalize(safe))
     survivors = 0
     for original in mapping.values():
         if len(original) < MIN_SWEEP_LEN:

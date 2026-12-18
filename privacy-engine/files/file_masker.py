@@ -486,6 +486,10 @@ def _leak_in(data, name, needles):
         views.append(html.unescape(text))          # &amp; و &#1571; وغيره
     elif name == "(csv)":
         views.append(text.replace('""', '"'))      # علامات التنصيص المزدوجة في CSV
+    # a token is random hex ([[ADDRESS_401C482005C2]]), so a short numeric original such as
+    # 48200 can appear inside one by chance. A token is not a leak: look only at what is
+    # left once the tokens are taken out.
+    views = [TOKEN_RE.sub("\x00", v) for v in views]
     for value, token in needles.items():
         if any(value in v for v in views):
             return token
