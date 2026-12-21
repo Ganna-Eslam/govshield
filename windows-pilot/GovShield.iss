@@ -41,3 +41,6 @@ Name: "{group}\Uninstall GovShield"; Filename: "{uninstallexe}"
 [UninstallDelete]
 ; the access token lives here; remove it with the app
 Type: filesandordirs; Name: "{localappdata}\GovShield"
+
+[Run]
+Filename: "{app}\RUN_GOVSHIELD.bat"; WorkingDir: "{app}"; Flags: nowait shellexec skipifsilent
