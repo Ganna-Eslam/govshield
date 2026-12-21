@@ -83,8 +83,17 @@ def add_chart_cache(path):
 
 
 def everything(path):
+    """Every XML part, with entities decoded: openpyxl writes Arabic as &#1575;..."""
+    import html
     with zipfile.ZipFile(path) as z:
-        return "\n".join(z.read(n).decode("utf-8", "ignore") for n in z.namelist() if not n.endswith(".png"))
+        parts = [z.read(n).decode("utf-8", "ignore") for n in z.namelist() if not n.endswith(".png")]
+    return "\n".join(p + "\n" + html.unescape(p) for p in parts)
+
+
+def test_everything_sees_arabic_written_as_entities(tmp_path):
+    src = tmp_path / "in.xlsx"
+    build(src)
+    assert NAME in everything(src)          # without unescape this would pass for the wrong reason
 
 
 @pytest.fixture

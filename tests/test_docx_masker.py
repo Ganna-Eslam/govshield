@@ -241,6 +241,13 @@ def test_broken_xml_refused():
         protect(raw)
 
 
+def test_leak_check_sees_entity_encoded_copy():
+    encoded = "".join(f"&#{ord(c)};" for c in NID)
+    raw = add_part(rich_doc(), "customXml/item90.xml", f"<root><x>{encoded}</x></root>")
+    with pytest.raises(DocxBlocked):
+        protect(raw)
+
+
 def test_leak_check_blocks_unprocessed_copy():
     # a copy of a value in a part the masker does not rewrite must stop the file
     raw = add_part(rich_doc(), "word/extra-notes.txt", f"backup {NID}")

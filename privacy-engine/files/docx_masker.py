@@ -22,6 +22,7 @@ Limits
 """
 from __future__ import annotations
 
+import html
 import io
 import os
 import re
@@ -318,7 +319,7 @@ def _leak_check(files: dict, values: set[str]) -> None:
     for name, data in files.items():
         if name.lower().startswith("word/media/"):
             continue
-        text = data.decode("utf-8", errors="ignore")
+        text = html.unescape(data.decode("utf-8", errors="ignore"))   # &#1575; and &amp; too
         plain = re.sub(r"<[^>]+>", "", text)            # also catch a value split only by tags
         for v in values:
             if v in text or v in plain:

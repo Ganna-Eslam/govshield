@@ -191,11 +191,13 @@ def _clean(df: pd.DataFrame, max_rows: int) -> tuple[pd.DataFrame, list[str]]:
     if len(set(df.columns)) != df.shape[1]:
         raise TableLoadError("two or more columns have the same header")
 
-    df = df[df.apply(lambda r: any(str(v).strip() for v in r), axis=1)]   # drop empty rows
+    df = df.astype(str)
+    filled = pd.concat([df.iloc[:, i].str.strip().ne("") for i in range(df.shape[1])], axis=1).any(axis=1)
+    df = df[filled]                                                          # drop empty rows (vectorised)
     if len(df) > max_rows:
         raise TableLoadError(f"{len(df)} rows, the limit is {max_rows}")   # refuse, never truncate
     if len(df) == 0:
         raise TableLoadError("the table has a header but no rows")
 
-    df = df.reset_index(drop=True).astype(str)
+    df = df.reset_index(drop=True)
     return df, warnings
