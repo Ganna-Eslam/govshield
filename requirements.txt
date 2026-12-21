@@ -2,6 +2,7 @@
 streamlit>=1.40.0
 pandas
 openpyxl>=3.1.5
+lxml>=5.0               # DOCX masking (privacy-engine/files/docx_masker.py)
 cryptography
 
 # OCR for images and scanned PDFs (privacy-engine/files/ocr_engine.py)

@@ -2,3 +2,4 @@
 -r requirements.txt
 arabic-reshaper
 python-bidi
+python-docx>=1.2.0      # builds test .docx files (tests/test_docx_masker.py)

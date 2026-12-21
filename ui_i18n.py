@@ -54,7 +54,7 @@ STRINGS: dict[str, dict[str, str]] = {
 
     # ------------------------------------------------------------ tab names
     "tabs.text": {"ar": "📝 النص (إخفاء واسترجاع)", "en": "📝 Text (Mask & De-mask)"},
-    "tabs.guard": {"ar": "🛡️ حماية الملفات (TXT/PDF/XLSX/CSV)", "en": "🛡️ File Guard (TXT/PDF/XLSX/CSV)"},
+    "tabs.guard": {"ar": "🛡️ حماية الملفات (TXT/PDF/XLSX/CSV/DOCX)", "en": "🛡️ File Guard (TXT/PDF/XLSX/CSV/DOCX)"},
     "tabs.image": {"ar": "🖼️ الصور / PDF (OCR)", "en": "🖼️ Images / PDF (OCR)"},
     "tabs.reversible": {"ar": "🔐 CSV / Excel قابل للاسترجاع", "en": "🔐 Reversible CSV / Excel"},
     "tabs.about": {"ar": "ℹ️ عن الأداة", "en": "ℹ️ About"},
@@ -115,8 +115,8 @@ STRINGS: dict[str, dict[str, str]] = {
     "preview.rows": {"ar": "معروض أول {shown} من {total} صف", "en": "Showing first {shown} of {total} rows"},
 
     # ------------------------------------------------------------ file guard tab
-    "guard.subheader": {"ar": "🛡️ حماية الملفات (TXT / PDF / XLSX / CSV)",
-                        "en": "🛡️ File Protection (TXT / PDF / XLSX / CSV)"},
+    "guard.subheader": {"ar": "🛡️ حماية الملفات (TXT / PDF / XLSX / CSV / DOCX)",
+                        "en": "🛡️ File Protection (TXT / PDF / XLSX / CSV / DOCX)"},
     "guard.limits": {"ar": "الحد الأقصى لحجم الرفع: {mb} MB | الحد الأقصى لصفحات PDF: {pages} | "
                            "الحد الأقصى لصفوف XLSX: {rows}",
                      "en": "Max upload size: {mb} MB | Max PDF pages: {pages} | Max XLSX rows: {rows}"},
@@ -132,6 +132,18 @@ STRINGS: dict[str, dict[str, str]] = {
                       "en": "XLSX protected ({sheets} sheets | images removed: {images})."},
     "guard.scanned": {"ar": "⚠️ {msg}\n\n- النوع: `{kind}`\n- اللغة المكتشفة: `{lang}`\n- الصفحات الممسوحة: `{pages}`",
                       "en": "⚠️ {msg}\n\n- Kind: `{kind}`\n- Detected language: `{lang}`\n- Scanned pages: `{pages}`"},
+    "guard.docx_ok": {"ar": "تمت حماية ملف Word ({paragraphs} فقرة اتعدلت | صور اتفضّت: {images} | "
+                            "روابط اتشالت: {links} | تعديلات محذوفة اتشالت: {deletions}).",
+                      "en": "Word file protected ({paragraphs} paragraph(s) changed | pictures blanked: {images} | "
+                            "links cleared: {links} | tracked deletions removed: {deletions})."},
+    "guard.docx_blocked": {"ar": "🚫 ملف Word اترفض ومطلعش منه حاجة: {reason}",
+                           "en": "🚫 Word file refused, nothing was produced: {reason}"},
+    "guard.docx_restore": {"ar": "التوكنز اتحفظت في ذاكرة الجلسة: الصقي رد الـ AI في تبويب النص واستخدمي "
+                                 "استرجاع الرد عشان القيم الحقيقية ترجع.",
+                           "en": "The tokens are kept in this session's memory: paste the AI's reply in the Text tab "
+                                 "and use De-mask response to get the real values back."},
+    "guard.docx_no_engine": {"ar": "ملفات Word محتاجة مجلد `privacy-engine`.",
+                             "en": "Word files need the `privacy-engine` folder."},
     "guard.rejected": {"ar": "🚫 تم رفض/حظر الملف [{code}]: {msg}", "en": "🚫 File rejected/blocked [{code}]: {msg}"},
 
     # ------------------------------------------------------------ reversible tab
@@ -262,7 +274,8 @@ STRINGS: dict[str, dict[str, str]] = {
             "3. **الإخفاء / الحذف**:\n"
             "   * **حماية الملفات**: تنظيف TXT (`UTF-8` / `Windows-1256` ← `UTF-8`)، وحجب نص الـ PDF ومسح الـ metadata، "
             "ورفض الـ PDF الممسوح أو المختلط مع تنبيه (استخدمي تبويب الصور / PDF (OCR) ليهم)، وتنظيف أوراق XLSX "
-            "(`Sheet_1..N`) والخلايا والتعليقات.\n"
+            "(`Sheet_1..N`) والخلايا والتعليقات، وملفات Word (الفقرات والجداول والهيدر والفوتر والتعليقات "
+            "والحواشي والـ metadata، والصور بتتفضّى).\n"
             "   * **الوضع القابل للاسترجاع**: القيم الحساسة بتتبدل بتوكنز (`[[PHONE_A1B2C3D4]]`) "
             "عشان ردود الـ AI أو الجداول تترجع محليًا من غير ما المفاتيح تخرج من جهازك.\n"
             "4. **التحقق**: فحص بعدي (fail-closed) بيتأكد إن مفيش أي نمط حساس فضل في الناتج أو اللوجات.\n"
@@ -283,7 +296,8 @@ STRINGS: dict[str, dict[str, str]] = {
             "3. **Mask / Redact**:\n"
             "   * **File Guard**: sanitizes TXT (`UTF-8` / `Windows-1256` -> `UTF-8`), redacts text PDFs and scrubs "
             "metadata, rejects scanned/hybrid PDFs with a warning (use the Images / PDF (OCR) tab for those), and "
-            "sanitizes XLSX sheets (`Sheet_1..N`), cells and comments.\n"
+            "sanitizes XLSX sheets (`Sheet_1..N`), cells and comments, and Word files (paragraphs, tables, headers, "
+            "footers, comments, notes and metadata; pictures are blanked).\n"
             "   * **Reversible Mode**: replaces sensitive values with tokens (`[[PHONE_A1B2C3D4]]`) "
             "so AI responses or spreadsheets can be restored locally without keys ever leaving your machine.\n"
             "4. **Validate**: fail-closed post-check ensures no sensitive pattern remains in the output or logs.\n"
