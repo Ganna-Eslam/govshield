@@ -1,0 +1,31 @@
+GovShield Pilot - third-party components
+========================================
+
+This build bundles the following components. Their licences allow use and
+redistribution; the Apache-2.0 and MIT licences require that their text and copyright
+notices travel with the software, which is what this file is for.
+
+Models (downloaded from Hugging Face at build time, pinned by revision, used offline)
+ - urchade/gliner_multi_pii-v1  (revision 1fcf13e85f4eef5394e1fcd406cf2ca9ea82351d)
+   Licence: Apache-2.0.  Fine-tuned from urchade/gliner_multi-v2.1 on the synthetic
+   dataset urchade/synthetic-pii-ner-mistral-v1 (Apache-2.0).
+ - microsoft/mdeberta-v3-base  (revision a0484667b22365f84929a935b5e50a51f71f159d)
+   Licence: MIT.  Used as the text encoder of the GLiNER model.
+ - CAMeL-Lab/bert-base-arabic-camelbert-da-ner
+   Licence: Apache-2.0.  Arabic named-entity model.
+
+Programs
+ - Tesseract OCR and its ara/eng language data: Apache-2.0
+   (full text in the Tesseract-OCR folder, see also TESSERACT-LICENSE.txt if present).
+
+Python packages
+ - The Python packages inside the "_internal" folder (PyTorch, Transformers,
+   FastAPI, Uvicorn, Pillow, pypdfium2, OpenPyXL, cryptography, GLiNER and others)
+   keep their own licence files in their "*.dist-info" folders.
+ - PyMuPDF (AGPL) is NOT included in this build.
+
+Apache License 2.0: http://www.apache.org/licenses/LICENSE-2.0
+MIT License: https://opensource.org/license/mit
+
+This file is informational and is not legal advice. Review it before wider
+distribution.
