@@ -32,7 +32,7 @@ def validate_file_before_read(filename: str, raw_bytes: bytes) -> str:
     ext = os.path.splitext(filename.strip().lower())[1]
     if ext not in POLICY.supported_extensions:
         raise FileValidationError(
-            f"Format '{ext}' is not supported. Supported formats: CSV, XLSX, PDF, TXT."
+            f"Format '{ext}' is not supported. Supported formats: CSV, XLSX, PDF, TXT, DOCX."
         )
 
     size = len(raw_bytes)
@@ -49,6 +49,8 @@ def validate_file_before_read(filename: str, raw_bytes: bytes) -> str:
         _validate_pdf_signature_and_security(raw_bytes)
     elif ext == ".xlsx":
         _validate_xlsx_signature_and_bombs(raw_bytes)
+    elif ext == ".docx":
+        _validate_ooxml_signature_and_bombs(raw_bytes, "DOCX", "word/")
     elif ext in (".txt", ".csv"):
         _validate_text_signature(raw_bytes, ext)
 
@@ -79,23 +81,28 @@ def _validate_pdf_signature_and_security(raw_bytes: bytes) -> None:
 
 
 def _validate_xlsx_signature_and_bombs(raw_bytes: bytes) -> None:
-    # Password-protected Excel files are saved in OLE2 Compound Document format
+    _validate_ooxml_signature_and_bombs(raw_bytes, "XLSX", "xl/")
+
+
+def _validate_ooxml_signature_and_bombs(raw_bytes: bytes, kind: str, part_prefix: str) -> None:
+    # Password-protected Office files (and old .xls/.doc) are saved in OLE2 Compound Document format
     if raw_bytes.startswith(_OLE2_ENCRYPTED_MAGIC):
-        raise PasswordProtectedFileError("The XLSX file was rejected because it is password-protected (OLE2 Encrypted).")
+        raise PasswordProtectedFileError(
+            f"The {kind} file was rejected because it is password-protected or in the old binary format (OLE2).")
 
     if not raw_bytes.startswith(_ZIP_MAGICS):
-        raise FileValidationError("File signature does not match the XLSX (ZIP/OOXML) format.")
+        raise FileValidationError(f"File signature does not match the {kind} (ZIP/OOXML) format.")
 
     try:
         zf = zipfile.ZipFile(BytesIO(raw_bytes), mode="r")
     except zipfile.BadZipFile as exc:
-        raise FileValidationError("The XLSX file is corrupted or has an invalid ZIP structure.") from exc
+        raise FileValidationError(f"The {kind} file is corrupted or has an invalid ZIP structure.") from exc
 
     with zf:
         infos = zf.infolist()
         if len(infos) > POLICY.max_archive_entries:
             raise BombDetectedError(
-                f"XLSX/ZIP bomb detected: number of internal entries ({len(infos)}) exceeds the allowed limit."
+                f"{kind}/ZIP bomb detected: number of internal entries ({len(infos)}) exceeds the allowed limit."
             )
 
         names = set()
@@ -118,7 +125,7 @@ def _validate_xlsx_signature_and_bombs(raw_bytes: bytes) -> None:
             total_uncompressed += info.file_size
             if total_uncompressed > POLICY.max_uncompressed_bytes:
                 raise BombDetectedError(
-                    "XLSX/ZIP bomb detected: total uncompressed size exceeds 100 MB."
+                    f"{kind}/ZIP bomb detected: total uncompressed size exceeds 100 MB."
                 )
 
             if info.compress_size > 0:
@@ -128,9 +135,9 @@ def _validate_xlsx_signature_and_bombs(raw_bytes: bytes) -> None:
                         f"Suspicious compression ratio ({ratio:.1f}x) detected, indicating a compression bomb."
                     )
 
-        # Verify that the archive is actually an Excel workbook and not a renamed standard ZIP file
-        if "[Content_Types].xml" not in names or not any(n.startswith("xl/") for n in names):
-            raise FileValidationError("The file is in ZIP format, but does not match the standard XLSX structure.")
+        # Verify that the archive is really this Office format and not a renamed standard ZIP file
+        if "[Content_Types].xml" not in names or not any(n.startswith(part_prefix) for n in names):
+            raise FileValidationError(f"The file is in ZIP format, but does not match the standard {kind} structure.")
 
 
 def _validate_text_signature(raw_bytes: bytes, ext: str) -> None:

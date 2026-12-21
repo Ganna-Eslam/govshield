@@ -32,7 +32,7 @@ class FilePolicyConfig:
 
     def __post_init__(self) -> None:
         if self.supported_extensions is None:
-            object.__setattr__(self, "supported_extensions", {".csv", ".xlsx", ".pdf", ".txt"})
+            object.__setattr__(self, "supported_extensions", {".csv", ".xlsx", ".pdf", ".txt", ".docx"})
 
 
 POLICY = FilePolicyConfig()
@@ -42,4 +42,5 @@ SIZE_LIMITS_BY_EXT: Dict[str, int] = {
     ".csv": POLICY.max_file_size_bytes,
     ".xlsx": POLICY.max_file_size_bytes,
     ".pdf": POLICY.max_pdf_size_bytes,
+    ".docx": POLICY.max_file_size_bytes,
 }

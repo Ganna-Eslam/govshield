@@ -93,6 +93,7 @@ MIME = {
     ".pdf": "application/pdf",
     ".csv": "text/csv",
     ".xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
 }
 SECRET_MODES = ("BLOCK", "REDACT")          # shown with t("secret.<mode>")
 ALL_PACKS = ["core", "finance", "hr", "gov", "health"]
@@ -476,7 +477,7 @@ def tab_omnia_guard() -> None:
 
     uploaded_file = st.file_uploader(
         t("guard.upload"),
-        type=["txt", "pdf", "xlsx", "csv"],
+        type=["txt", "pdf", "xlsx", "csv", "docx"],
         accept_multiple_files=False,
         key="omnia_file_upload",
     )
@@ -536,6 +537,30 @@ def tab_omnia_guard() -> None:
                             file_name=f"{stem}.protected.xlsx",
                             mime=MIME[".xlsx"],
                         )
+
+                    elif ext == ".docx":
+                        if not ENGINE_AVAILABLE:
+                            st.error(t("guard.docx_no_engine"))
+                        else:
+                            import docx_masker
+                            try:
+                                res = docx_masker.protect_docx_bytes(
+                                    disk_bytes, session_id=ensure_session(), policy=current_policy())
+                            except docx_masker.DocxBlocked as d_exc:
+                                st.error(t("guard.docx_blocked", reason=d_exc))
+                            else:
+                                st.success(t("guard.docx_ok", paragraphs=res.paragraphs_changed,
+                                             images=res.images_blanked, links=res.links_cleared,
+                                             deletions=res.deletions_removed))
+                                st.json({"masked_entities": dict(res.counts),
+                                         "metadata_scrubbed": res.metadata_scrubbed})
+                                st.caption(t("guard.docx_restore"))
+                                st.download_button(
+                                    label=t("guard.download", kind="DOCX"),
+                                    data=res.data,
+                                    file_name=f"{stem}.protected.docx",
+                                    mime=MIME[".docx"],
+                                )
 
                 except ScannedPDFDetectedError as scan_exc:
                     st.warning(t("guard.scanned", msg=scan_exc.message,
