@@ -258,6 +258,83 @@ STRINGS: dict[str, dict[str, str]] = {
     "img.corrected": {"ar": "اتصحح {n} قيمة.", "en": "{n} value(s) corrected."},
     "img.no_changes": {"ar": "مفيش تغييرات.", "en": "No changes."},
 
+    # ------------------------------------------------------------ table questions tab
+    "tabs.qa": {"ar": "📊 أسئلة على جدول", "en": "📊 Ask a table"},
+    "qa.subheader": {"ar": "اسأل عن جدول: الـ AI بيكتب خطة حساب، والحساب بيتعمل على جهازك",
+                     "en": "Ask about a table: the AI writes a compute plan, the numbers are computed on your machine"},
+    "qa.privacy_note": {"ar": "الصفوف عمرها ما بتخرج من جهازك. الـ AI بيشوف أسماء مستعارة للأعمدة (col_1، col_2...) "
+                              "ونوع كل عمود، وسؤالك بعد إخفاء أي بيانات حساسة فيه.",
+                        "en": "Rows never leave your machine. The AI sees column aliases (col_1, col_2, ...) and kinds, "
+                              "and your question after any sensitive value in it is masked."},
+    "qa.no_engine": {"ar": "التبويب ده محتاج محرك الاكتشاف (`privacy-engine`).",
+                     "en": "This tab needs the detection engine (`privacy-engine`)."},
+    "qa.upload": {"ar": "ارفع جدول (CSV أو XLSX أو TXT)", "en": "Upload a table (CSV, XLSX or TXT)"},
+    "qa.sheet": {"ar": "رقم الورقة (للـ Excel)", "en": "Sheet number (Excel)"},
+    "qa.loaded": {"ar": "اتقرى {rows} صف و{cols} عمود.", "en": "Read {rows} row(s) and {cols} column(s)."},
+    "qa.cleaned": {"ar": "اتشالت صفوف أو أعمدة فاضية.", "en": "Empty rows or columns were removed."},
+    "qa.step_columns": {"ar": "#### 1) الأعمدة", "en": "#### 1) Columns"},
+    "qa.columns_note": {"ar": "النوع متخمّن من اسم العمود وقيمه. صححيه لو غلط. أعمدة `id` و`secret` "
+                              "مبيشوفهاش الـ AI خالص ومينفعش تتحسب.",
+                        "en": "The kind is guessed from the header and the values. Correct it if it is wrong. "
+                              "`id` and `secret` columns are never shown to the AI and cannot be computed on."},
+    "qa.kind": {"ar": "النوع", "en": "Kind"},
+    "qa.alias": {"ar": "الاسم المستعار", "en": "Alias"},
+    "qa.sent": {"ar": "بيتبعت؟", "en": "Sent?"},
+    "qa.label_sent": {"ar": "اسمه بيتبعت؟", "en": "Header sent?"},
+    "qa.what_llm_sees": {"ar": "اللي الـ AI هيشوفه بالظبط", "en": "Exactly what the AI will see"},
+    "qa.hidden_cols": {"ar": "{n} عمود مخفي عن الـ AI (معرّفات أو أسرار).",
+                       "en": "{n} column(s) hidden from the AI (identifiers or secrets)."},
+    "qa.confirm_kinds": {"ar": "راجعت أنواع الأعمدة", "en": "I checked the column kinds"},
+    "qa.confirm_first": {"ar": "أكدي أنواع الأعمدة الأول.", "en": "Confirm the column kinds first."},
+    "qa.step_question": {"ar": "#### 2) السؤال", "en": "#### 2) Question"},
+    "qa.question": {"ar": "سؤالك (عربي أو إنجليزي)", "en": "Your question (Arabic or English)"},
+    "qa.question_placeholder": {"ar": "مثلًا: متوسط المرتب في كل قسم", "en": "e.g. average salary per department"},
+    "qa.no_llm": {"ar": "مفيش مفتاح API للـ AI (`GOVSHIELD_LLM_API_KEY` و`GOVSHIELD_LLM_MODEL`). "
+                        "تقدري تكتبي الخطة بنفسك بصيغة JSON، وهتعدي على نفس الفحص.",
+                  "en": "No AI API key is set (`GOVSHIELD_LLM_API_KEY` and `GOVSHIELD_LLM_MODEL`). "
+                        "You can write the plan yourself as JSON; it goes through the same checks."},
+    "qa.manual_plan": {"ar": "خطة الحساب (JSON)", "en": "Compute plan (JSON)"},
+    "qa.make_plan": {"ar": "اعمل الخطة", "en": "Make the plan"},
+    "qa.planning": {"ar": "جاري عمل الخطة...", "en": "Making the plan..."},
+    "qa.stale_plan": {"ar": "أنواع الأعمدة اتغيرت بعد الخطة. اعملي الخطة تاني.",
+                      "en": "The column kinds changed after the plan was made. Make the plan again."},
+    "qa.step_review": {"ar": "#### 3) راجعي الخطة قبل التنفيذ", "en": "#### 3) Review the plan before it runs"},
+    "qa.question_sent": {"ar": "السؤال اللي اتبعت: {text}", "en": "Question as sent: {text}"},
+    "qa.plan_json": {"ar": "الخطة بصيغة JSON", "en": "Plan as JSON"},
+    "qa.plan_filter": {"ar": "فلتر: {cond}", "en": "Filter: {cond}"},
+    "qa.plan_group": {"ar": "تجميع حسب: {cols}", "en": "Group by: {cols}"},
+    "qa.plan_metric": {"ar": "{op} {col} ← `{name}`", "en": "{op} of {col} -> `{name}`"},
+    "qa.plan_order": {"ar": "ترتيب حسب {by} ({dir})", "en": "Sort by {by} ({dir})"},
+    "qa.plan_limit": {"ar": "أول {n} صف بس", "en": "First {n} row(s) only"},
+    "qa.rows": {"ar": "الصفوف", "en": "rows"},
+    "qa.op_in": {"ar": "{col} واحدة من: {values}", "en": "{col} is one of: {values}"},
+    "qa.op_not_in": {"ar": "{col} مش واحدة من: {values}", "en": "{col} is not one of: {values}"},
+    "qa.op_between": {"ar": "{col} بين {lo} و{hi}", "en": "{col} between {lo} and {hi}"},
+    "qa.op_is_null": {"ar": "{col} فاضي", "en": "{col} is empty"},
+    "qa.op_not_null": {"ar": "{col} مش فاضي", "en": "{col} is not empty"},
+    "qa.metric_count": {"ar": "عدد", "en": "Count"},
+    "qa.metric_sum": {"ar": "مجموع", "en": "Sum"},
+    "qa.metric_avg": {"ar": "متوسط", "en": "Average"},
+    "qa.metric_min": {"ar": "أقل قيمة", "en": "Minimum"},
+    "qa.metric_max": {"ar": "أعلى قيمة", "en": "Maximum"},
+    "qa.metric_median": {"ar": "الوسيط", "en": "Median"},
+    "qa.metric_pct_of_total": {"ar": "النسبة من الإجمالي", "en": "Share of total"},
+    "qa.dir_asc": {"ar": "تصاعدي", "en": "ascending"},
+    "qa.dir_desc": {"ar": "تنازلي", "en": "descending"},
+    "qa.approve": {"ar": "✅ موافقة وتنفيذ على جهازي", "en": "✅ Approve and run on my machine"},
+    "qa.step_result": {"ar": "#### 4) النتيجة", "en": "#### 4) Result"},
+    "qa.export_csv": {"ar": "تصدير CSV", "en": "Export CSV"},
+    "qa.export_xlsx": {"ar": "تصدير Excel", "en": "Export Excel"},
+    "qa.err_question": {"ar": "السؤال مينفعش يتبعت ({code}).", "en": "The question cannot be sent ({code})."},
+    "qa.err_declined": {"ar": "الـ AI قال إن السؤال ده مينفعش يتجاوب بالعمليات المسموحة.",
+                        "en": "The AI said this question cannot be answered with the allowed operations."},
+    "qa.err_plan": {"ar": "الخطة اترفضت ومتنفذتش ({code}).", "en": "The plan was rejected and not run ({code})."},
+    "qa.err_llm_config": {"ar": "إعداد الـ AI ناقص ({code}).", "en": "The AI is not configured ({code})."},
+    "qa.err_llm": {"ar": "الـ AI مردش ({code}). مفيش حاجة اتنفذت.",
+                   "en": "The AI did not answer ({code}). Nothing was run."},
+    "qa.err_table": {"ar": "الجدول اترفض: {reason}", "en": "The table was refused: {reason}"},
+    "qa.err_other": {"ar": "حصل خطأ ({kind}). مفيش حاجة اتنفذت.", "en": "Something failed ({kind}). Nothing was run."},
+
     # ------------------------------------------------------------ about tab
     "about.body": {
         "ar": (
@@ -339,6 +416,8 @@ RTL_CSS = """
 .stApp p, .stApp li, .stApp label, .stApp h1, .stApp h2, .stApp h3, .stApp h4,
 [data-testid="stSidebar"] p, [data-testid="stSidebar"] label { text-align: right; }
 .stApp pre, .stApp code, [data-testid="stDataFrame"], [data-testid="stTable"] { direction: ltr; text-align: left; }
+/* typed text (JSON, English, numbers) picks its own direction line by line */
+.stApp textarea, .stApp input { unicode-bidi: plaintext; text-align: start; }
 </style>
 """
 
