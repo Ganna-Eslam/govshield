@@ -3,7 +3,8 @@ OCR protection for images and scanned PDFs.
 
 Flow (per image / page):
   1. Normalise the image (EXIF rotation, size limits).
-  2. OCR with Tesseract (ara+eng), two passes with different preprocessing.
+  2. OCR with Tesseract (ara+eng), two passes with different preprocessing, on a copy that is
+     straightened and cleaned first (ocr_preprocess.py). Boxes are mapped back to the original.
   3. Run the SAME detection used for text/CSV/XLSX on the recognised text.
   4. Map each detection back to word boxes and paint them over (irreversible).
      Words recognised with low confidence are painted too (fail-closed).
@@ -40,6 +41,7 @@ from file_masker import _resolve, find_addresses  # noqa: E402
 from detect import detect  # noqa: E402
 import ocr_rules  # noqa: E402
 import ocr_ink  # noqa: E402
+import ocr_preprocess  # noqa: E402
 from ocr_rules import NEVER_TOKEN, TOKENIZABLE, ocr_fix, extra_detections  # noqa: E402
 from ocr_rules import value_ok as _value_ok  # noqa: E402
 
@@ -131,34 +133,15 @@ def _load_image(path):
         raise OcrBlocked("unreadable or corrupt image")
 
 
-def _prepare(img, kind):
-    """Returns (image for OCR, scale factor to original coordinates)."""
-    g = ImageOps.autocontrast(img.convert("L"))
-    longest = max(g.size)
-    scale = 1.0
-    # Upscaling buys legibility on a small picture, and costs Tesseract time in
-    # proportion to the pixels it adds. Measured on a 1240x780 ID card: upscaling it
-    # to 1999x1258 changed nothing it read (same three tokens, same black boxes) and
-    # made each of the four OCR calls about twice as slow. So only a genuinely small
-    # picture gets the boost.
-    if longest < 1200:
-        scale = min(3.0, 1200 / longest)
-    elif longest > 5000:
-        scale = 5000 / longest
-    if scale != 1.0:
-        g = g.resize((max(1, int(g.width * scale)), max(1, int(g.height * scale))), Image.LANCZOS)
-    if kind.startswith("binary"):
-        mean = sum(i * c for i, c in enumerate(g.histogram())) / max(1, g.width * g.height)
-        g = g.point(lambda p, t=mean * 0.9: 255 if p > t else 0)
-    return g, scale
-
-
-def _ocr_words(img, kind):
+def _ocr_words(img, kind, prep=None):
+    """Read one picture. Boxes are returned on the ORIGINAL picture even when the OCR read a
+    straightened or enlarged copy. Pass `prep` (ocr_preprocess.prepare(img)) to reuse one copy
+    for both passes."""
     pt = _configure()
-    prepared, scale = _prepare(img, kind)
+    prep = prep or ocr_preprocess.prepare(img)
     psm = 6 if kind.endswith("psm6") else 3
     try:
-        data = pt.image_to_data(prepared, lang=LANGS, config=f"--psm {psm}",
+        data = pt.image_to_data(prep.for_pass(kind), lang=LANGS, config=f"--psm {psm}",
                                 output_type=pt.Output.DICT, timeout=TIMEOUT)
     except Exception:
         raise OcrBlocked("OCR failed or timed out")
@@ -171,8 +154,9 @@ def _ocr_words(img, kind):
             conf = -1.0
         if not txt or conf < 0:
             continue
-        w = Word(txt, int(data["left"][i] / scale), int(data["top"][i] / scale),
-                 max(1, int(data["width"][i] / scale)), max(1, int(data["height"][i] / scale)), conf)
+        l, t, bw, bh = prep.to_original(data["left"][i], data["top"][i], data["width"][i],
+                                        data["height"][i], img.size)
+        w = Word(txt, l, t, bw, bh, conf)
         key = (data["block_num"][i], data["par_num"][i], data["line_num"][i])
         w.line = hash(key) & 0xFFFFFFF
         lines.setdefault(key, []).append(w)
@@ -505,36 +489,6 @@ def _trusted_without_agreement(ent, others):
     return False
 
 
-def _deskew(img):
-    """Straighten a slightly rotated photo/scan (|angle| 0.4..8 degrees). Tilted lines make the OCR
-    guess and make the unread-ink cover merge many lines into one huge box. Pure PIL+numpy."""
-    if os.environ.get("GOVSHIELD_OCR_DESKEW", "1") == "0":
-        return img
-    try:
-        import numpy as np
-        g = img.convert("L")
-        s = 900.0 / max(g.size)
-        if s < 1:
-            g = g.resize((max(1, int(g.width * s)), max(1, int(g.height * s))))
-        a = np.asarray(g, dtype=np.float32)
-        ink = (a < min(float(a.mean()) - 25.0, 170.0))
-        if ink.mean() < 0.003 or ink.mean() > 0.5:
-            return img
-        small = Image.fromarray((ink * 255).astype("uint8"))
-        best_a, best_s = 0.0, -1.0
-        for step in range(-24, 25):             # -6..+6 degrees, 0.25 steps
-            ang = step * 0.25
-            r = np.asarray(small.rotate(ang, resample=Image.BILINEAR), dtype=np.float32)
-            sc = float(np.var(r.sum(axis=1)))
-            if sc > best_s:
-                best_a, best_s = ang, sc
-        if abs(best_a) < 0.4:
-            return img
-        return img.rotate(best_a, resample=Image.BICUBIC, expand=False, fillcolor=(255, 255, 255))
-    except Exception:
-        return img
-
-
 def _confirmed_low(passes):
     """Low-confidence words per pass, minus the ones another pass read confidently (>= MIN_WORD_CONF)
     at the same place: that ink WAS read. Entities are painted separately, so nothing sensitive is
@@ -570,11 +524,11 @@ def _protect_image_core(img, mode="redact", vault=None, review=None, max_unread=
         raise ValueError(f"mode must be one of {MODES}")
     if mode == "token" and vault is None:
         raise ValueError("token mode needs a vault")
-    img = _deskew(img)
     passes, types = [], Counter()
     total_words, best_conf = 0, 0.0
+    prep = ocr_preprocess.prepare(img)          # one OCR copy for both passes
     for kind in PASSES:
-        lines = _ocr_words(img, kind)
+        lines = _ocr_words(img, kind, prep)
         ents, low, t, mean_conf, n = _analyze(lines)
         passes.append((lines, ents, low))
         total_words = max(total_words, n)
@@ -643,8 +597,9 @@ def _protect_image_core(img, mode="redact", vault=None, review=None, max_unread=
     for attempt in range(REPAIR_ROUNDS + 1):
         repair = []
         reason = None
+        vprep = ocr_preprocess.prepare(verify_img)
         for kind in PASSES:
-            lines = _ocr_words(verify_img, kind)
+            lines = _ocr_words(verify_img, kind, vprep)
             text = _build_text(lines)
             if _leftover(text):
                 reason = reason or "sensitive pattern still readable after protection"

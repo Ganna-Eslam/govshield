@@ -29,28 +29,6 @@ def test_dedup_can_be_switched_off(monkeypatch):
     assert oe._confirmed_low(passes)[0] == [a_low]
 
 
-def test_deskew_straightens_tilted_lines(monkeypatch):
-    monkeypatch.delenv("GOVSHIELD_OCR_DESKEW", raising=False)
-    img = Image.new("RGB", (900, 600), "white")
-    d = ImageDraw.Draw(img)
-    for y in range(60, 540, 40):
-        d.rectangle([60, y, 840, y + 10], fill="black")
-    tilted = img.rotate(3.0, resample=Image.BICUBIC, fillcolor=(255, 255, 255))
-    fixed = oe._deskew(tilted)
-    assert fixed is not tilted
-    import numpy as np
-    def sharp(i):
-        g = np.asarray(i.convert("L"), dtype=float)
-        return float(np.var((g < 128).sum(axis=1)))
-    assert sharp(fixed) > sharp(tilted) * 1.5
-
-
-def test_deskew_leaves_straight_and_blank_pages(monkeypatch):
-    monkeypatch.delenv("GOVSHIELD_OCR_DESKEW", raising=False)
-    blank = Image.new("RGB", (400, 300), "white")
-    assert oe._deskew(blank) is blank
-
-
 def test_wide_junk_box_is_released_when_good_words_sit_inside(monkeypatch):
     monkeypatch.delenv("GOVSHIELD_OCR_LOWCONF_DEDUP", raising=False)
     junk = oe.Word("a)", 26, 160, 497, 21, 3.0)     # a whole table row read as one low word

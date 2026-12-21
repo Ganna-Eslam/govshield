@@ -5,7 +5,9 @@ adding it needs a change-control entry (SRS 14.4).
 
 ## What it does
 - Supported: PNG, JPG/JPEG, BMP, TIFF (single frame) and PDF (every page is rendered as an image).
-- Tesseract reads the text (ara+eng, two passes with different preprocessing).
+- The page is first copied and cleaned for the OCR (see Preprocessing below). Only that copy is read; the picture that is
+  painted on keeps its own size and geometry.
+- Tesseract reads the copy (ara+eng, two passes with different binarisation).
 - The same detection used for text/CSV/XLSX runs on the recognised text.
 - Matching words are covered (see Modes below). Words read with low confidence are always covered with black boxes.
 - The output is rebuilt from pixels (EXIF and metadata are dropped). A PDF output has no text layer
@@ -16,6 +18,34 @@ adding it needs a change-control entry (SRS 14.4).
 Corrupt or unreadable file, unsupported type, multi-frame image, encrypted PDF, too many pages,
 image too large, OCR engine or language data missing, OCR timeout, no readable text,
 text too unclear to verify, sensitive data still readable after protection.
+
+## Preprocessing (what the OCR reads)
+`privacy-engine/files/ocr_preprocess.py`. Each step runs only when the page measures as needing it, so a clean page is
+read exactly as before.
+
+| Step | When | Why |
+|---|---|---|
+| Autocontrast, resize | always; enlarged below 1200 px on the long side (3x at most), reduced above 5000 px | as before |
+| Deskew | tilt of 0.4 degrees or more (search range 15 degrees, and the rows must get at least 15% sharper) | Tesseract loses words, and then tokens, on tilted text |
+| Flatten light | the paper colour varies by more than 40 grey levels across the page | a shadow or a bright corner makes one side unreadable |
+| Denoise (non-local means) | mean difference from a 3x3 median above 3.0, measured on the original | speckle and sensor noise |
+| CLAHE | 0.5% to 99.5% grey range below 120, measured on the original | faded print |
+
+The OCR copy is not the page that is painted on. The copy keeps a 3x3 matrix (original pixels to OCR pixels); every word
+box is mapped back through its inverse, as the bounds of the four mapped corners, so boxes only ever grow and land on the
+original pixels. The protected picture therefore keeps the size of the upload, which the PDF and upload paths need.
+The verification re-read uses the same preprocessing, so it is at least as sensitive as the first read.
+
+`GOVSHIELD_OCR_PREPROCESS` = `adaptive` (default) or `basic` (autocontrast and resize only, the old behaviour). It needs
+OpenCV (`opencv-python-headless`); if that is not installed, or a step fails on an odd picture, the basic path is used.
+
+Measured on synthetic pages (English, Arabic, mixed; 3 pages x 10 variants: clean, tilt 3/6/-8 degrees, noise, faded,
+shadow, JPEG q15, half size, tilt + noise) with `GOVSHIELD_OCR_PREPROCESS=basic` against `adaptive`:
+- Black boxes: with basic, some sensitive ink stayed visible in 6 of the 30 runs (tilt 6 and -8 degrees on Arabic and
+  mixed pages, tilt -8 on English, shadow on Arabic and mixed pages). With adaptive every value was fully hidden in all 30.
+- Tokens (tilt 6, tilt -8 and shadow, 9 runs): basic gave 0 to 2 tokens in 8 of them (4 in the ninth), the rest black
+  boxes. Adaptive gave at least as many tokens as the clean page in all 9.
+- Cost: under 0.1 s per page when no step is needed, about 1 s when denoising runs.
 
 ## Rules for OCR (where they are)
 All in `privacy-engine/files/ocr_rules.py`. The shared detection in `privacy-engine/detection/` is written for
