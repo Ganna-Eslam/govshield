@@ -7,8 +7,9 @@ import pytest
 
 from ui_i18n import LANGS, STRINGS, placeholders, rtl_css, t
 
-APP = pathlib.Path(__file__).resolve().parents[1] / "app.py"
-SOURCE = APP.read_text(encoding="utf-8")
+ROOT = pathlib.Path(__file__).resolve().parents[1]
+UI_FILES = [ROOT / "app.py", ROOT / "table_qa.py"]
+SOURCE = "\n".join(p.read_text(encoding="utf-8") for p in UI_FILES if p.exists())
 
 # Streamlit calls whose first argument (or label=) is text the user reads
 TEXT_CALLS = {
@@ -36,7 +37,9 @@ def test_placeholders_match(key):
 def _used_keys():
     keys = set(re.findall(r'\bt\(\s*"([a-z_.A-Z]+)"', SOURCE))
     # keys built at runtime: t(f"secret.{m}"), t(f"img.mode_{m}")
-    keys |= {k for k in STRINGS if k.startswith(("secret.", "img.mode_", "rev.src_"))}
+    keys |= {k for k in STRINGS if f'"{k}"' in SOURCE}                 # keys returned, e.g. error_key()
+    keys |= {k for k in STRINGS if k.startswith(("secret.", "img.mode_", "rev.src_",
+                                                 "qa.op_", "qa.metric_", "qa.dir_"))}
     return keys
 
 
@@ -64,7 +67,7 @@ def _literal_text(node):
 
 def test_app_has_no_hard_coded_ui_text():
     bad = []
-    for node in ast.walk(ast.parse(SOURCE)):
+    for node in (n for p in UI_FILES if p.exists() for n in ast.walk(ast.parse(p.read_text(encoding="utf-8")))):
         if not (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
                 and node.func.attr in TEXT_CALLS):
             continue

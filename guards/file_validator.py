@@ -1,7 +1,6 @@
 from io import BytesIO
 import os
 import zipfile
-import fitz  # PyMuPDF
 
 from core.config import POLICY, SIZE_LIMITS_BY_EXT
 from core.exceptions import (
@@ -62,19 +61,24 @@ def _validate_pdf_signature_and_security(raw_bytes: bytes) -> None:
     if _PDF_MAGIC not in raw_bytes[:1024]:
         raise FileValidationError("File signature (Magic Bytes) does not match the PDF extension.")
 
-    try:
-        doc = fitz.open(stream=raw_bytes, filetype="pdf")
-    except Exception as exc:
-        raise FileValidationError("The PDF file is corrupted or unreadable.") from exc
+    # pypdfium2 (BSD/Apache) instead of PyMuPDF (AGPL), same as privacy-engine/files/pdf_backend.py
+    import pypdfium2 as pdfium
 
     try:
-        if doc.is_encrypted or doc.needs_pass:
-            raise PasswordProtectedFileError("The PDF file was rejected because it is encrypted or password-protected.")
-        if doc.page_count == 0:
+        doc = pdfium.PdfDocument(raw_bytes)
+    except Exception as exc:
+        if "password" in str(exc).lower():
+            raise PasswordProtectedFileError(
+                "The PDF file was rejected because it is encrypted or password-protected.") from None
+        raise FileValidationError("The PDF file is corrupted or unreadable.") from None
+
+    try:
+        pages = len(doc)
+        if pages == 0:
             raise FileValidationError("The PDF file contains no pages.")
-        if doc.page_count > POLICY.max_pdf_pages:
+        if pages > POLICY.max_pdf_pages:
             raise FileValidationError(
-                f"PDF page count ({doc.page_count}) exceeds the maximum limit ({POLICY.max_pdf_pages} pages)."
+                f"PDF page count ({pages}) exceeds the maximum limit ({POLICY.max_pdf_pages} pages)."
             )
     finally:
         doc.close()

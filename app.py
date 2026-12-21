@@ -869,8 +869,8 @@ def main() -> None:
     if css:
         st.markdown(css, unsafe_allow_html=True)
     st.title(t("app.title"))
-    t1, t2, t3, t4, t5 = st.tabs([t("tabs.text"), t("tabs.guard"), t("tabs.image"),
-                                  t("tabs.reversible"), t("tabs.about")])
+    t1, t2, t3, t4, t6, t5 = st.tabs([t("tabs.text"), t("tabs.guard"), t("tabs.image"),
+                                      t("tabs.reversible"), t("tabs.qa"), t("tabs.about")])
     with t1:
         tab_text()
     with t2:
@@ -879,6 +879,9 @@ def main() -> None:
         tab_image()
     with t4:
         tab_reversible_file()
+    with t6:
+        import table_qa
+        table_qa.render(st, t, detect if ENGINE_AVAILABLE else None, get_lang())
     with t5:
         tab_about()
 
