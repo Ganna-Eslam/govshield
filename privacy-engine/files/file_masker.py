@@ -252,6 +252,7 @@ def _make_mask_fn(vault, stats):
         for t in types:
             stats[(sheet, header, t)] += 1
         return new if types else value
+    fn.masking = True          # xlsx_extras: pictures and pivot tables are only touched when masking
     return fn
 
 
@@ -420,6 +421,11 @@ def _process_xlsx(src, dst, fn, header_row, overrides, stats):
                 t = types[idx] if (cell.row > header_row and idx < len(types)) else None
                 h = headers[idx] if (cell.row > header_row and idx < len(headers)) else None
                 cell.value = fn(ws.title, h, t, cell.value)
+    import xlsx_extras
+    xlsx_extras.process_workbook(
+        wb, fn, stats, sheet_map, masking=getattr(fn, "masking", False),
+        mask_text=lambda label, text: _m(fn, label, text),
+        mask_formula=lambda label, f: _mask_formula(fn, label, f, sheet_map))
     _scrub_workbook_properties(wb)
     wb.save(dst)
 
