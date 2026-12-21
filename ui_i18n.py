@@ -1,0 +1,333 @@
+"""One dictionary for every piece of text the Streamlit app shows (Arabic + English).
+
+Usage in app.py:
+    from ui_i18n import t
+    st.button(t("text.mask_btn"))
+    st.caption(t("sidebar.limits", mb=25, pages=150, rows="100,000"))
+
+Rules (checked by tests/test_i18n.py):
+- every key has a non-empty "ar" and "en";
+- both languages use exactly the same {placeholders};
+- every t("...") key used in app.py exists here, and every key here is used;
+- app.py passes no literal text straight to a Streamlit call.
+"""
+from __future__ import annotations
+
+import string
+
+LANGS = ("ar", "en")
+DEFAULT_LANG = "ar"
+LANG_NAMES = {"ar": "العربية", "en": "English"}
+
+STRINGS: dict[str, dict[str, str]] = {
+    # ------------------------------------------------------------ app / sidebar
+    "app.page_title": {"ar": "GovShield — بوابة الخصوصية", "en": "GovShield — Privacy Gateway"},
+    "app.title": {"ar": "🛡️ GovShield | بوابة الخصوصية وحماية الملفات",
+                  "en": "🛡️ GovShield | Privacy Gateway & File Protection"},
+    "sidebar.language": {"ar": "اللغة", "en": "Language"},
+    "sidebar.caption": {"ar": "بوابة خصوصية محلية وحماية للملفات",
+                        "en": "Local privacy gateway & file protection"},
+    "sidebar.engine": {"ar": "**إعدادات المحرك**", "en": "**Engine settings**"},
+    "sidebar.ner": {"ar": "استخدام موديلات NER (أبطأ، وأدق في الأسماء)",
+                    "en": "Use NER models (slower, better names)"},
+    "sidebar.ner_help": {"ar": "بيحمّل موديلات CAMeLBERT وdslim BERT المثبّتة من الكاش المحلي (من غير إنترنت).",
+                         "en": "Loads the pinned CAMeLBERT / dslim BERT models from the local cache (offline)."},
+    "sidebar.strict": {"ar": "أسماء صارمة", "en": "Strict names"},
+    "sidebar.strict_help": {"ar": "يخفي أي اسم أول معروف حتى لو جه لوحده "
+                                  "(الكلمات الملتبسة زي نور وحسن لسه محتاجة سياق).",
+                            "en": "Mask any known first name even when it appears alone "
+                                  "(ambiguous words like نور / حسن still need context)."},
+    "sidebar.packs": {"ar": "الحزم", "en": "Packs"},
+    "sidebar.address": {"ar": "اكتشاف العناوين (في النص)", "en": "Detect addresses (text mode)"},
+    "sidebar.secrets": {"ar": "الأسرار", "en": "Secrets"},
+    "sidebar.secrets_help": {"ar": "منع = رفض النص أو الملف. حذف نهائي = شيل السر، من غير تخزين ولا استرجاع.",
+                             "en": "Block = refuse the text/file. Remove permanently = delete the secret, "
+                                   "never store it, never restore it."},
+    "secret.BLOCK": {"ar": "منع (الافتراضي)", "en": "Block (default)"},
+    "secret.REDACT": {"ar": "حذف نهائي", "en": "Remove permanently"},
+    "sidebar.core_only": {"ar": "شغال بمنظّف GovShield الأساسي وحمايات الملفات.",
+                          "en": "Running with GovShield Core Sanitizer & File Guards."},
+    "sidebar.limits_title": {"ar": "**حدود سياسة الأمان**", "en": "**Security Policy Limits**"},
+    "sidebar.limits": {"ar": "• أقصى حجم رفع: **{mb} MB**\n• أقصى صفحات PDF: **{pages}**\n• أقصى صفوف XLSX: **{rows}**",
+                       "en": "• Max upload: **{mb} MB**\n• Max PDF pages: **{pages}**\n• Max XLSX rows: **{rows}**"},
+    "sidebar.clear": {"ar": "مسح الجلسة", "en": "Clear session"},
+
+    # ------------------------------------------------------------ tab names
+    "tabs.text": {"ar": "📝 النص (إخفاء واسترجاع)", "en": "📝 Text (Mask & De-mask)"},
+    "tabs.guard": {"ar": "🛡️ حماية الملفات (TXT/PDF/XLSX/CSV)", "en": "🛡️ File Guard (TXT/PDF/XLSX/CSV)"},
+    "tabs.image": {"ar": "🖼️ الصور / PDF (OCR)", "en": "🖼️ Images / PDF (OCR)"},
+    "tabs.reversible": {"ar": "🔐 CSV / Excel قابل للاسترجاع", "en": "🔐 Reversible CSV / Excel"},
+    "tabs.about": {"ar": "ℹ️ عن الأداة", "en": "ℹ️ About"},
+
+    # ------------------------------------------------------------ text tab
+    "text.subheader": {"ar": "النص: إخفاء ← (إرسال للـ AI) ← استرجاع",
+                       "en": "Text: mask -> (send to AI) -> de-mask"},
+    "text.example": {"ar": "تحميل مثال", "en": "Load an example"},
+    "text.placeholder": {"ar": "— اختر مثال —", "en": "— choose an example —"},
+    "text.upload_txt": {"ar": "...أو ارفع ملف ‎.txt", "en": "...or upload a .txt file"},
+    "text.decode_error": {"ar": "🚫 تعذر فك ترميز الملف (المسموح UTF-8 أو Windows-1256).",
+                          "en": "🚫 Could not decode the file (UTF-8 or Windows-1256 only)."},
+    "text.input": {"ar": "النص (اكتب أو الصق)", "en": "Input text (type or paste)"},
+    "text.mask_btn": {"ar": "1) إخفاء النص", "en": "1) Mask text"},
+    "text.steps": {"ar": "#### خطوات المعالجة", "en": "#### Pipeline steps"},
+    "text.original": {"ar": "**الأصل (البيانات المكتشفة متلوّنة)**", "en": "**Original (detections highlighted)**"},
+    "text.safe": {"ar": "**النص الآمن (المسموح يخرج من جهازك)**",
+                  "en": "**Safe text (what is allowed to leave your machine)**"},
+    "text.copy": {"ar": "نسخة سهلة النسخ", "en": "Copy-friendly version"},
+    "text.blocked": {"ar": "تم المنع - غير مسموح بالإرسال. السبب: {reason}",
+                     "en": "BLOCKED - outbound not allowed. Reason: {reason}"},
+    "text.show_values": {"ar": "إظهار القيم الأصلية في الجدول (على شاشتك فقط)",
+                         "en": "Show original values in the table (local screen only)"},
+    "text.demask_title": {"ar": "#### 2) استرجاع رد الـ AI", "en": "#### 2) De-mask the AI response"},
+    "text.vault_info": {"ar": "التوكنز المحفوظة في ذاكرة الجلسة المشفّرة: {n}{img} "
+                              "(في الرام بس، بتنتهي لوحدها، ومبتتبعتش لأي مكان؛ والأسرار مبتتخزنش أبدًا).",
+                        "en": "Tokens kept in this session's encrypted memory: {n}{img} "
+                              "(RAM only, expire automatically, never sent anywhere; secrets are never stored)."},
+    "text.vault_img": {"ar": " (+ {n} توكن من تبويب الصور)", "en": " (+ {n} image token(s) from the Images tab)"},
+    "text.ai_reply": {"ar": "رد الـ AI اللي فيه توكنز (عدّليه براحتك عشان تجربي رد حقيقي)",
+                      "en": "AI response that contains tokens (edit freely to simulate a real reply)"},
+    "text.demask_btn": {"ar": "استرجاع الرد", "en": "De-mask response"},
+    "text.session_closed": {"ar": "الجلسة دي اتقفلت أو انتهت: مفيش حاجة تترجع من الخزنة.",
+                            "en": "This session was closed or expired: nothing to restore from the text vault."},
+    "text.restored": {"ar": "**النص بعد الاسترجاع**", "en": "**Restored text**"},
+    "text.restored_n": {"ar": "التوكنز اللي رجعت: {n}", "en": "Tokens restored: {n}"},
+    "text.unknown_tokens": {"ar": "{n} توكن مش موجود في خزنة الجلسة (اتساب زي ما هو): {tokens}",
+                            "en": "{n} token(s) not found in this session's vault (left as-is): {tokens}"},
+    "text.ai_summary": {"ar": "ملخص من الـ AI:\n", "en": "Summary from the AI:\n"},
+
+    # ------------------------------------------------------------ shared table columns
+    "col.type": {"ar": "النوع", "en": "Type"},
+    "col.value": {"ar": "القيمة", "en": "Value"},
+    "col.action": {"ar": "الإجراء", "en": "Action"},
+    "col.confidence": {"ar": "الثقة", "en": "Confidence"},
+    "col.source": {"ar": "المصدر", "en": "Source"},
+    "col.start": {"ar": "البداية", "en": "Start"},
+    "col.end": {"ar": "النهاية", "en": "End"},
+    "col.sheet": {"ar": "الورقة", "en": "Sheet"},
+    "col.column": {"ar": "العمود", "en": "Column"},
+    "col.cells": {"ar": "الخلايا المخفية", "en": "Cells masked"},
+    "col.above_header": {"ar": "(فوق الهيدر)", "en": "(above header)"},
+    "col.auto": {"ar": "الاكتشاف التلقائي", "en": "Auto-detected"},
+    "col.override": {"ar": "تغيير", "en": "Override"},
+    "col.content_scan": {"ar": "فحص المحتوى", "en": "content scan"},
+    "col.page": {"ar": "الصفحة", "en": "Page"},
+    "col.count": {"ar": "العدد", "en": "Count"},
+    "preview.rows": {"ar": "معروض أول {shown} من {total} صف", "en": "Showing first {shown} of {total} rows"},
+
+    # ------------------------------------------------------------ file guard tab
+    "guard.subheader": {"ar": "🛡️ حماية الملفات (TXT / PDF / XLSX / CSV)",
+                        "en": "🛡️ File Protection (TXT / PDF / XLSX / CSV)"},
+    "guard.limits": {"ar": "الحد الأقصى لحجم الرفع: {mb} MB | الحد الأقصى لصفحات PDF: {pages} | "
+                           "الحد الأقصى لصفوف XLSX: {rows}",
+                     "en": "Max upload size: {mb} MB | Max PDF pages: {pages} | Max XLSX rows: {rows}"},
+    "guard.upload": {"ar": "اختر الملف المراد فحصه وحمايته (فحص استباقي + تنظيف Metadata + حجب البيانات الحساسة)",
+                     "en": "Choose a file to check and protect (pre-read checks + metadata cleanup + masking)"},
+    "guard.start": {"ar": "بدء الفحص والحماية", "en": "Check and protect"},
+    "guard.text_ok": {"ar": "تمت حماية ملف {kind} بنجاح (الترميز المكتشف: {src} -> المخرج: {dst}).",
+                      "en": "{kind} file protected (detected encoding: {src} -> output: {dst})."},
+    "guard.download": {"ar": "تحميل ملف {kind} المحمي", "en": "Download the protected {kind} file"},
+    "guard.pdf_ok": {"ar": "تمت حماية ملف PDF النصي بنجاح ({pages} صفحات | اللغة: {lang}).",
+                     "en": "Text PDF protected ({pages} pages | language: {lang})."},
+    "guard.xlsx_ok": {"ar": "تمت حماية ملف XLSX بنجاح ({sheets} أوراق عمل | الصور المزالة: {images}).",
+                      "en": "XLSX protected ({sheets} sheets | images removed: {images})."},
+    "guard.scanned": {"ar": "⚠️ {msg}\n\n- النوع: `{kind}`\n- اللغة المكتشفة: `{lang}`\n- الصفحات الممسوحة: `{pages}`",
+                      "en": "⚠️ {msg}\n\n- Kind: `{kind}`\n- Detected language: `{lang}`\n- Scanned pages: `{pages}`"},
+    "guard.rejected": {"ar": "🚫 تم رفض/حظر الملف [{code}]: {msg}", "en": "🚫 File rejected/blocked [{code}]: {msg}"},
+
+    # ------------------------------------------------------------ reversible tab
+    "rev.subheader": {"ar": "ملفات قابلة للاسترجاع (CSV / Excel): إخفاء ← خريطة مشفّرة ← استرجاع",
+                      "en": "Reversible Files (CSV / Excel): mask -> encrypted map -> de-mask"},
+    "rev.no_engine": {"ar": "مجلد `privacy-engine` غير متصل حاليًا. استخدمي تبويب **🛡️ حماية الملفات** "
+                            "لحماية ملفات CSV و XLSX.",
+                      "en": "The `privacy-engine` folder is not available. Use the **🛡️ File Guard** tab "
+                            "to protect CSV and XLSX files."},
+    "rev.sample_title": {"ar": "مفيش ملف؟ نزّل عينة", "en": "No file handy? Download a sample"},
+    "rev.sample_csv": {"ar": "عينة people.csv", "en": "sample people.csv"},
+    "rev.sample_xlsx": {"ar": "عينة people.xlsx", "en": "sample people.xlsx"},
+    "rev.sample_note": {"ar": "العينة فيها عمود باسوردات: بالسياسة الافتراضية الملف **بيترفض**. "
+                              "غيّري *الأسرار* لـ \"حذف نهائي\" في الشريط الجانبي عشان تشوفيه متخفي.",
+                        "en": "The sample has a password column: with the default policy the file is "
+                              "**rejected**. Switch *Secrets* to \"Remove permanently\" in the sidebar to see it masked."},
+    "rev.upload": {"ar": "ارفع ملف CSV أو Excel", "en": "Upload a CSV or Excel file"},
+    "rev.upload_first": {"ar": "ارفع ملف عشان تبدأ.", "en": "Upload a file to start."},
+    "rev.guard_rejected": {"ar": "🚫 الملف اترفض من الفحص الأمني [{code}]: {msg}",
+                           "en": "🚫 File rejected by security guard [{code}]: {msg}"},
+    "rev.header_row": {"ar": "صف الهيدر (الصف اللي فيه أسماء الأعمدة)",
+                       "en": "Header row (the row that contains column names)"},
+    "rev.read_error": {"ar": "تعذرت قراءة الملف ({err}).", "en": "Could not read the file ({err})."},
+    "rev.original": {"ar": "#### الملف الأصلي (معاينة محلية)", "en": "#### Original file (local preview)"},
+    "rev.columns": {"ar": "#### إعدادات الأعمدة", "en": "#### Column settings"},
+    "rev.columns_note": {"ar": "الأداة بتخمّن نوع كل عمود من اسمه. غيّري **تغيير** لو التخمين غلط: "
+                               "`SKIP` = متلمسيش العمود، أو اختاري نوع زي `NID`.",
+                         "en": "The tool guesses each column type from its header. Change **Override** if a guess "
+                               "is wrong: `SKIP` = do not touch the column, or force a type such as `NID`."},
+    "rev.mask_btn": {"ar": "1) إخفاء الملف", "en": "1) Mask file"},
+    "rev.masking": {"ar": "جاري الإخفاء... (أول مرة مع NER بتحمّل الموديلات)",
+                    "en": "Masking... (the first run with NER loads the models)"},
+    "rev.secret_blocked": {"ar": "الملف اترفض بالسياسة: {err}. مفيش حاجة اتكتبت. "
+                                 "شيلي السر من الملف، أو خلي الأسرار \"حذف نهائي\".",
+                           "en": "FILE REJECTED by policy: {err}. Nothing was written. "
+                                 "Remove the secret from the file, or set Secrets to \"Remove permanently\"."},
+    "rev.mask_failed": {"ar": "فشل الإخفاء ({err}).", "en": "Masking failed ({err})."},
+    "rev.done": {"ar": "تم. اتعمل {n} توكن مختلف.", "en": "Done. {n} unique token(s) created."},
+    "rev.what": {"ar": "#### إيه اللي اتخفى", "en": "#### What was masked"},
+    "rev.nothing": {"ar": "مفيش بيانات حساسة اتكتشفت.", "en": "Nothing sensitive was detected."},
+    "rev.masked": {"ar": "#### الملف بعد الإخفاء (آمن للمشاركة)", "en": "#### Masked file (safe to share)"},
+    "rev.downloads": {"ar": "#### التحميلات", "en": "#### Downloads"},
+    "rev.dl_masked": {"ar": "الملف المخفي", "en": "Masked file"},
+    "rev.dl_map": {"ar": "الخريطة (مشفّرة)", "en": "Mapping (encrypted)"},
+    "rev.dl_key": {"ar": "المفتاح", "en": "Key"},
+    "rev.keep_private": {"ar": "خلي **الخريطة** و**المفتاح** عندك بس. متبعتيهمش أبدًا مع الملف المخفي.",
+                         "en": "Keep the **mapping** and the **key** private. Never share them with the masked file."},
+    "rev.demask_title": {"ar": "#### 2) استرجاع ملف", "en": "#### 2) De-mask a file"},
+    "rev.source": {"ar": "المصدر", "en": "Source"},
+    "rev.src_last": {"ar": "استخدم الملف اللي اتخفى حالًا", "en": "Use the file I just masked"},
+    "rev.src_upload": {"ar": "ارفع الملف المخفي + الخريطة + المفتاح", "en": "Upload masked file + mapping + key"},
+    "rev.up_masked": {"ar": "الملف المخفي", "en": "Masked file"},
+    "rev.up_map": {"ar": "الخريطة (‎.enc)", "en": "Mapping (.enc)"},
+    "rev.up_key": {"ar": "المفتاح (‎.key)", "en": "Key (.key)"},
+    "rev.upload_three": {"ar": "ارفعي التلات ملفات.", "en": "Upload all three files."},
+    "rev.demask_btn": {"ar": "استرجاع الملف", "en": "De-mask file"},
+    "rev.restoring": {"ar": "جاري الاسترجاع...", "en": "Restoring..."},
+    "rev.demask_failed": {"ar": "فشل الاسترجاع ({err}).", "en": "De-masking failed ({err})."},
+    "rev.restored_n": {"ar": "اترجع {n} توكن.", "en": "Restored {n} token(s)."},
+    "rev.unknown_n": {"ar": "{n} توكن مش موجود في الخريطة (اتساب زي ما هو).",
+                      "en": "{n} token(s) were not in the mapping (left as-is)."},
+    "rev.roundtrip_ok": {"ar": "فحص الرحلة الكاملة نجح: الملف المسترجع مطابق للأصلي.",
+                         "en": "Round-trip check passed: the restored file is identical to the original."},
+    "rev.roundtrip_diff": {"ar": "الملف المسترجع مختلف عن الأصلي. ده متوقع لو السياسة شالت قيم نهائيًا "
+                                 "(كروت، أسرار) أو لو نفس القيمة اتكتبت بأشكال مختلفة.",
+                           "en": "Restored file differs from the original. Expected when the policy removed values "
+                                 "permanently (cards, secrets) or when the same value was written in different formats."},
+    "rev.dl_restored": {"ar": "الملف المسترجع", "en": "Restored file"},
+
+    # ------------------------------------------------------------ image tab
+    "img.subheader": {"ar": "الصور وPDF الممسوح: OCR وبعدين تغطية النص الحساس",
+                      "en": "Images and scanned PDF: OCR, then cover sensitive text"},
+    "img.no_engine": {"ar": "محرك الـ OCR مش متاح ({err}).", "en": "OCR engine is not available ({err})."},
+    "img.how": {"ar": "طريقة الحماية", "en": "How to protect"},
+    "img.mode_redact": {"ar": "مربعات سودا (الافتراضي، لا رجعة فيه)", "en": "Black boxes (default, irreversible)"},
+    "img.mode_token": {"ar": "توكنز (رد الـ AI ممكن يترجع)", "en": "Tokens (the AI reply can be restored)"},
+    "img.redact_note": {"ar": "الكلمات الحساسة بتتغطى بمربعات سودا. مفيش خريطة ومفيش حاجة تترجع. "
+                              "لو الملف مينفعش يتقري أو يتأكد منه، بيتمنع.",
+                        "en": "Sensitive words are covered with black boxes. There is no mapping and nothing to restore. "
+                              "If the file cannot be read or verified it is blocked."},
+    "img.token_note": {"ar": "كل عنصر حساس بيتبدل بتوكن زي [[PERSON_1]]. الخريطة بتفضل في ذاكرة الجلسة "
+                             "وبتستخدم لاسترجاع رد الـ AI في تبويب النص. الصورة نفسها مبترجعش أبدًا. "
+                             "اللي مينفعش يتعمل له توكن بأمان بيفضل مربع أسود.",
+                       "en": "Each sensitive item is replaced by a token such as [[PERSON_1]]. The mapping stays in this "
+                             "session's memory and is used to restore the AI's text reply in the Text tab. "
+                             "The image itself is never restored. Items that cannot be tokenised safely stay black boxes."},
+    "img.not_ready": {"ar": "الـ OCR مش متاح: {reason}", "en": "OCR is not available: {reason}"},
+    "img.upload": {"ar": "ارفع صورة أو PDF ممسوح", "en": "Upload an image or a scanned PDF"},
+    "img.original": {"ar": "#### الأصل (معاينة محلية)", "en": "#### Original (local preview)"},
+    "img.protect_btn": {"ar": "حماية الملف", "en": "Protect file"},
+    "img.running": {"ar": "جاري الـ OCR والتأكد من النتيجة...", "en": "Running OCR and verifying the result..."},
+    "img.blocked": {"ar": "تم المنع: {err}. مفيش حاجة طلعت.", "en": "Blocked: {err}. Nothing was produced."},
+    "img.failed": {"ar": "تم المنع: الحماية فشلت. مفيش حاجة طلعت.",
+                   "en": "Blocked: protection failed. Nothing was produced."},
+    "img.done": {"ar": "تم. اتغطى {n} عنصر.", "en": "Done. {n} item(s) covered."},
+    "img.tokens_info": {"ar": "{n} توكن في خريطة الجلسة لحد دلوقتي. {fallback}"
+                              "الصقي رد الـ AI في تبويب النص واستخدمي استرجاع الرد.",
+                        "en": "{n} token(s) in this session's mapping so far. {fallback}"
+                              "Paste the AI's reply in the Text tab and use De-mask response."},
+    "img.fallbacks": {"ar": "{n} عنصر فضل مربع أسود (متعملش له توكن). ",
+                      "en": "{n} item(s) stayed as black boxes (not tokenised). "},
+    "img.protected": {"ar": "#### بعد الحماية (آمن للمشاركة)", "en": "#### Protected (safe to share)"},
+    "img.download": {"ar": "تحميل الملف المحمي", "en": "Download protected file"},
+    "img.review_title": {"ar": "#### راجعي اللي الـ OCR قراه", "en": "#### Check what the OCR read"},
+    "img.review_note": {"ar": "التوكن بيخزن القيمة اللي الـ OCR قراها. لو غلط في حرف، الرد المسترجع هيبقى فيه "
+                              "قيمة غلط. قارني كل قصاصة من الأصل بالقيمة وصححيها لو محتاجة، وبعدين احفظي. "
+                              "القصاصات بتفضل في ذاكرة الجلسة بس.",
+                        "en": "A token stores the value the OCR read. If it misread a character, the restored reply "
+                              "would contain the wrong value. Compare each crop of the original with the value, "
+                              "fix it if needed, then save. Crops stay in this session's memory only."},
+    "img.save": {"ar": "حفظ التصحيحات", "en": "Save corrections"},
+    "img.corrected": {"ar": "اتصحح {n} قيمة.", "en": "{n} value(s) corrected."},
+    "img.no_changes": {"ar": "مفيش تغييرات.", "en": "No changes."},
+
+    # ------------------------------------------------------------ about tab
+    "about.body": {
+        "ar": (
+            "### إزاي الـ Pipeline الموحدة بتشتغل\n"
+            "```\n"
+            "Input -> 0) Pre-Read Guards -> 1) Detect -> 2) Policy Check -> 3) Mask/Redact -> 4) Validate -> Safe Output\n"
+            "```\n"
+            "0. **فحص قبل القراءة (`guards/file_validator.py`)**: حد للحجم (`{mb} MB`)، ومطابقة الـ magic bytes "
+            "مع الامتداد، ورفض الـ PDF المحمي بباسورد، وحماية من ZIP/XLSX bombs (`{unzip_mb} MB` بعد فك الضغط)، "
+            "وحد لصفحات PDF (`{pages}`)، وحدود لصفوف وأوراق XLSX (`{rows}` صف / `{sheets}` ورقة).\n"
+            "1. **الاكتشاف**: Regex ومتحققات مصرية ومالية (تاريخ الرقم القومي، Luhn، IBAN mod-97، "
+            "الموبايل والأرضي، الرقم الضريبي، الباسبور)، وقاموس أسماء، وموديلات NER اختيارية.\n"
+            "2. **السياسة**: أي *سر* (مفتاح خاص، باسورد، API key، توكن) بيمنع المعالجة فورًا (fail-closed).\n"
+            "3. **الإخفاء / الحذف**:\n"
+            "   * **حماية الملفات**: تنظيف TXT (`UTF-8` / `Windows-1256` ← `UTF-8`)، وحجب نص الـ PDF ومسح الـ metadata، "
+            "ورفض الـ PDF الممسوح أو المختلط مع تنبيه (استخدمي تبويب الصور / PDF (OCR) ليهم)، وتنظيف أوراق XLSX "
+            "(`Sheet_1..N`) والخلايا والتعليقات.\n"
+            "   * **الوضع القابل للاسترجاع**: القيم الحساسة بتتبدل بتوكنز (`[[PHONE_A1B2C3D4]]`) "
+            "عشان ردود الـ AI أو الجداول تترجع محليًا من غير ما المفاتيح تخرج من جهازك.\n"
+            "4. **التحقق**: فحص بعدي (fail-closed) بيتأكد إن مفيش أي نمط حساس فضل في الناتج أو اللوجات.\n"
+        ),
+        "en": (
+            "### How the Unified Pipeline Works\n"
+            "```\n"
+            "Input -> 0) Pre-Read Guards -> 1) Detect -> 2) Policy Check -> 3) Mask/Redact -> 4) Validate -> Safe Output\n"
+            "```\n"
+            "0. **Pre-Read Guards (`guards/file_validator.py`)**: size caps (`{mb} MB`), "
+            "magic-byte vs. extension verification, password-protected PDF rejection, "
+            "ZIP/XLSX bomb protection (`{unzip_mb} MB` uncompressed limit), "
+            "PDF page limit (`{pages}`), and XLSX row/sheet limits (`{rows}` rows / `{sheets}` sheets).\n"
+            "1. **Detect**: Regex + Egyptian & financial validators (NID date check, Luhn, IBAN mod-97, "
+            "Egyptian mobile/landline, Tax ID, Passport), name dictionary, and optional NER models.\n"
+            "2. **Policy Check**: any detected *secret* (private key, password, API key, token) blocks processing "
+            "immediately (fail-closed).\n"
+            "3. **Mask / Redact**:\n"
+            "   * **File Guard**: sanitizes TXT (`UTF-8` / `Windows-1256` -> `UTF-8`), redacts text PDFs and scrubs "
+            "metadata, rejects scanned/hybrid PDFs with a warning (use the Images / PDF (OCR) tab for those), and "
+            "sanitizes XLSX sheets (`Sheet_1..N`), cells and comments.\n"
+            "   * **Reversible Mode**: replaces sensitive values with tokens (`[[PHONE_A1B2C3D4]]`) "
+            "so AI responses or spreadsheets can be restored locally without keys ever leaving your machine.\n"
+            "4. **Validate**: fail-closed post-check ensures no sensitive pattern remains in the output or logs.\n"
+        ),
+    },
+}
+
+
+def get_lang() -> str:
+    try:
+        import streamlit as st
+        lang = st.session_state.get("lang", DEFAULT_LANG)
+    except Exception:
+        lang = DEFAULT_LANG
+    return lang if lang in LANGS else DEFAULT_LANG
+
+
+def t(key: str, lang: str | None = None, **kwargs) -> str:
+    """Translated text for key. A missing key raises KeyError on purpose (caught by the tests)."""
+    text = STRINGS[key][lang or get_lang()]
+    return text.format(**kwargs) if kwargs else text
+
+
+def labels(key_for):
+    """format_func for a radio/selectbox whose options are codes: the language is fixed when the
+    widget is drawn, so the labels Streamlit stores and the labels it shows always match."""
+    lang = get_lang()
+    return lambda option: t(key_for(option), lang=lang)
+
+
+def placeholders(text: str) -> set[str]:
+    return {name for _, name, _, _ in string.Formatter().parse(text) if name}
+
+
+RTL_CSS = """
+<style>
+/* Arabic: whole page right-to-left; code blocks and tables of values stay left-to-right */
+.stApp, [data-testid="stSidebar"] { direction: rtl; }
+.stApp p, .stApp li, .stApp label, .stApp h1, .stApp h2, .stApp h3, .stApp h4,
+[data-testid="stSidebar"] p, [data-testid="stSidebar"] label { text-align: right; }
+.stApp pre, .stApp code, [data-testid="stDataFrame"], [data-testid="stTable"] { direction: ltr; text-align: left; }
+</style>
+"""
+
+
+def rtl_css(lang: str | None = None) -> str:
+    return RTL_CSS if (lang or get_lang()) == "ar" else ""
