@@ -8,6 +8,7 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, File, Form, Header, HTTPException, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel, Field
 
 BASE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -217,8 +218,11 @@ async def protect_file(
                 _close(session_id)
 
     try:
-        result = protect_file_bytes(raw, file.content_type or "", mode, file.filename or "",
-                                    tokenize=lambda kind, value: pipeline.tokenize(pid, kind, value))
+        # in a worker thread: masking a file takes seconds, and on the event loop it would
+        # hold every other request (a typed message right after an upload) until it finished
+        result = await run_in_threadpool(
+            protect_file_bytes, raw, file.content_type or "", mode, file.filename or "",
+            tokenize=lambda kind, value: pipeline.tokenize(pid, kind, value))
     except Blocked as exc:
         _drop_empty()
         return {"status": "blocked", "outbound_allowed": False, "reason": exc.reason}
