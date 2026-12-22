@@ -52,6 +52,12 @@ def _vault(session_id):
     return v
 
 
+def tokenize(session_id, vtype: str, value: str) -> str:
+    """The session's own token for a value: the same value gets the same token in typed
+    text and in every file of the session, so a question about a name finds it in the file."""
+    return _vault(session_id).tokenize(vtype, value)
+
+
 def restore_text(text: str, session_id: str) -> str:
     """بترجّع التوكنز لقيمها. الأسرار مستحيل ترجع (مبتتخزنش)."""
     return _vault(session_id).restore(text)

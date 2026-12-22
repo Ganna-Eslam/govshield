@@ -138,7 +138,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
 async function maskTexts(texts, conversationId) {
   const clean = texts.map((t) => (typeof t === "string" ? t : String(t)));
   const body = {
-    session_id: "ext-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 10),
+    session_id: await serviceSession(),
     texts: clean,
     include_mapping: true
   };
@@ -205,10 +205,23 @@ function b64ToBytes(b64) {
   return out;
 }
 
-// One session id per conversation, so the service can keep numbering OCR tokens
-// ([[PERSON_1]], [[PERSON_2]]) instead of restarting at 1 for every upload.
-function sessionFor(conversationId) {
-  return ("ext-" + (conversationId || "new")).slice(0, 64);
+// One service session for the whole browser session, for typed text and for files alike:
+// the same value then gets the same token everywhere, so a question about a name typed in
+// the chat finds it in an uploaded file. It lives in chrome.storage.session, so it is
+// forgotten when the browser closes, and it is random, so nobody can guess it.
+const SERVICE_SESSION_KEY = "gs.serviceSession";
+let serviceSessionPromise = null;   // two calls at once must not make two sessions
+function serviceSession() {
+  if (!serviceSessionPromise) {
+    serviceSessionPromise = (async () => {
+      const got = await chrome.storage.session.get(SERVICE_SESSION_KEY);
+      if (got[SERVICE_SESSION_KEY]) return got[SERVICE_SESSION_KEY];
+      const id = "ext-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 10);
+      await chrome.storage.session.set({ [SERVICE_SESSION_KEY]: id });
+      return id;
+    })().catch((e) => { serviceSessionPromise = null; throw e; });
+  }
+  return serviceSessionPromise;
 }
 
 function timeoutForMime(mime) {
@@ -229,7 +242,7 @@ async function maskFile(msg) {
   const limit = timeoutForMime(mime);
 
   const form = new FormData();
-  form.append("session_id", sessionFor(conversationId));
+  form.append("session_id", await serviceSession());
   form.append("mode", "token");
   form.append("file", new Blob([bytes], { type: mime }), msg.name || "upload");
 

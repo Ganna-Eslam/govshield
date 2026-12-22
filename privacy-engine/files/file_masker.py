@@ -154,6 +154,7 @@ class TokenVault:
         self.policy = policy or default_policy()
         self.mapping = {}
         self._by_value = {}
+        self.external = None   # fn(type, value) -> token: the session's token, so one value keeps one token
         self.removed = []      # [(type, original)] في الذاكرة بس، لفحص التسريب. مبتتحفظش أبداً.
 
     def replace(self, etype, value, where="cell"):
@@ -174,6 +175,14 @@ class TokenVault:
     def _token(self, etype, value):
         # بالحرف (مش canonical): الملف المسترجع لازم يطابق الأصل بالظبط (أرقام عربي / مسافات / إلخ)
         key = (etype, value)
+        if key not in self._by_value and self.external is not None:
+            try:
+                tok = self.external(etype, value)
+            except Exception:
+                tok = None
+            if tok:
+                self._by_value[key] = tok
+                self.mapping.setdefault(tok, value)
         if key not in self._by_value:
             while True:
                 tok = f"[[{etype}_{secrets.token_hex(6).upper()}]]"
