@@ -1,0 +1,28 @@
+# كلمات النموذج ممكن يحسبها اسم شخص وهي مش اسم: مدن ومحافظات وأماكن وكلمات عامة.
+# بتتطبّق على كشف PERSON اللي جاي من نموذج (GLiNER / NER) بس، مش من قاموس الأسماء.
+# كل سطر: كلمة أو أكتر (الكلمة المركبة بمسافة). الحروف الكبيرة والصغيرة وأ إ آ ة مش فارقة. "#" تعليق.
+#
+# محافظات مصر
+cairo القاهرة القاهره giza الجيزة الجيزه alexandria الإسكندرية الاسكندرية الاسكندريه
+qalyubia qalubia القليوبية القليوبيه "port said" بورسعيد suez السويس damietta دمياط
+dakahlia الدقهلية الدقهليه sharqia sharkia الشرقية الشرقيه gharbia الغربية الغربيه
+monufia menoufia المنوفية المنوفيه beheira behera البحيرة البحيره "kafr el sheikh" "kafr elsheikh" "كفر الشيخ"
+ismailia الاسماعيلية الإسماعيلية fayoum faiyum الفيوم "beni suef" "bani suef" "بني سويف"
+minya minia المنيا asyut assiut أسيوط اسيوط sohag سوهاج qena قنا luxor الأقصر الاقصر
+aswan أسوان اسوان "red sea" "البحر الأحمر" matrouh matruh مطروح "new valley" "الوادي الجديد"
+"north sinai" "شمال سيناء" "south sinai" "جنوب سيناء" sinai سيناء
+# مدن وأحياء معروفة
+mansoura mansura "el mansoura" "el mansura" المنصورة المنصوره tanta طنطا zagazig الزقازيق
+shubra شبرا "shubra el kheima" "شبرا الخيمة" banha benha بنها "shebin el kom" "شبين الكوم"
+mahalla "el mahalla" "mahalla el kubra" المحلة المحله damanhur دمنهور "kafr el dawwar" "كفر الدوار"
+hurghada الغردقة الغردقه "sharm el sheikh" "sharm elsheikh" "شرم الشيخ"
+"nasr city" "مدينة نصر" maadi المعادي heliopolis "مصر الجديدة" zamalek الزمالك dokki الدقي
+mohandessin المهندسين "6th of october" "sixth of october" "6 october" "السادس من أكتوبر" "6 اكتوبر"
+"new cairo" "القاهرة الجديدة" "el tagamoa" التجمع "sheikh zayed" "الشيخ زايد" "10th of ramadan" "العاشر من رمضان"
+"port fouad" "بورفؤاد" العريش "el arish" "ras gharib" "marsa alam" "مرسى علم" "el gouna" الجونة
+# دول وعواصم
+egypt مصر "saudi arabia" السعودية riyadh الرياض jeddah جدة dubai دبي uae الإمارات
+kuwait الكويت qatar قطر doha الدوحة الأردن amman عمان libya ليبيا sudan السودان
+# كلمات عامة بتظهر في الأسئلة وفي رؤوس الأعمدة
+الاسماء الأسماء الاسم names name customer customers client clients city cities country phone email
+employees employee users user
