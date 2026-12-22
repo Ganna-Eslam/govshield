@@ -1,7 +1,7 @@
 import datetime
 import re
 
-from base import Detection, Recognizer, RegexRecognizer
+from base import Detection, Recognizer, RegexRecognizer, luhn_ok
 
 FLAGS = re.IGNORECASE
 
@@ -35,6 +35,23 @@ def nid_ok(s: str) -> bool:
 NID = RegexRecognizer(
     "NID", r"(?<!\d)[23](?:" + SEP + r"\d){13}(?!\d)",
     pack="core", validator=nid_ok, confidence=0.9, invalid_confidence=0.7)
+
+# A national ID typed with a digit missing or one too many (13 or 15 digits). It cannot be
+# checked (the date and the governorate sit at fixed places), but it is still meant as an ID,
+# so it is masked like one: a mistyped ID must not leave the machine because of the typo.
+# A 15-digit number that passes the card check is a card, not an ID, and is left to the card rules.
+class _NidTypo(Recognizer):
+    entity = "NID"
+    pack = "core"
+    _RE = re.compile(r"(?<!\d)[23](?:" + SEP + r"\d){12}(?!\d)|(?<!\d)[23](?:" + SEP + r"\d){14}(?!\d)")
+
+    def find(self, text, norm):
+        return [Detection("NID", m.start(), m.end(), text[m.start():m.end()], 0.6)
+                for m in self._RE.finditer(norm)
+                if not luhn_ok(re.sub(r"\D", "", m.group()))]
+
+
+NID_TYPO = _NidTypo()
 
 # ---------------- تليفون أرضي ----------------
 # 02 + 8 أرقام (القاهرة/الجيزة) | 03 + 7 (إسكندرية) | كود محافظة (0XX) + 7 أرقام
@@ -336,7 +353,7 @@ class AddressRecognizer(Recognizer):
                 for s, e in find_address_spans(text)]
 
 
-EGYPT_RECOGNIZERS = [NID, LANDLINE, CAR_PLATE, TAX_ID, COMMERCIAL_REG,
+EGYPT_RECOGNIZERS = [NID, NID_TYPO, LANDLINE, CAR_PLATE, TAX_ID, COMMERCIAL_REG,
                      PASSPORT_CTX, PASSPORT_SHAPE, AddressRecognizer()]
 
 # ---- card extras: CVV / expiry are removed together with the card; date of birth is a token ----
