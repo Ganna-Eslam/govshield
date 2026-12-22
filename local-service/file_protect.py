@@ -30,6 +30,7 @@ import os
 import codecs
 import re
 import sys
+import contextvars
 import tempfile
 import zipfile
 from collections import Counter
@@ -316,7 +317,9 @@ def _sweep(text: str, by_value: dict) -> str:
 # gives the same token for the same value for the life of the process. The key is
 # random per process, so tokens from two runs cannot be linked to each other.
 _TOKEN_KEY = os.urandom(16)
-_TOKEN_RE = re.compile(r"\[\[([A-Z_]+)_([0-9A-F]{4,8})\]\]")
+# fn(kind, value) -> token from the caller's session vault, set for the length of one call
+_SESSION_TOKENIZER = contextvars.ContextVar("govshield_session_tokenizer", default=None)
+_TOKEN_RE = re.compile(r"\[\[([A-Z_]+)_([0-9A-F]{4,64})\]\]")
 _ANY_TOKEN_RE = re.compile(r"\[\[[A-Z][A-Z_]*_[0-9A-F]{1,64}\]\]")
 _BLOCK = "\u2588"
 
@@ -328,6 +331,14 @@ def _token_kind(token: str) -> str:
 
 def _canonical_token(kind: str, value: str, taken: dict) -> str:
     """The stable token for this value, in the shape the rest of the project uses."""
+    fn = _SESSION_TOKENIZER.get()
+    if fn is not None:                  # the session's token: typed text and files agree
+        try:
+            tok = fn(kind, value)
+        except Exception:
+            tok = None
+        if tok:
+            return tok
     digest = hmac.new(_TOKEN_KEY, value.encode("utf-8"), hashlib.sha256).hexdigest().upper()
     token = ""
     for size in (4, 6, 8):              # four hex characters, then longer on a clash
@@ -528,6 +539,7 @@ def _protect_table(raw: bytes, ext: str = ".xlsx"):
     from file_masker import TokenVault, _make_mask_fn, _verify_output, process_file
 
     vault = TokenVault(_policy())
+    vault.external = _SESSION_TOKENIZER.get()
     stats = Counter()
     with tempfile.TemporaryDirectory() as work:
         src = os.path.join(work, "in" + ext)
@@ -1122,7 +1134,17 @@ def _protect_webp(raw: bytes):
 
 
 # ---------------------------------------------------------------- entry point
-def protect_file_bytes(raw: bytes, mime: str = "", mode: str = "token", filename: str = ""):
+def protect_file_bytes(raw: bytes, mime: str = "", mode: str = "token", filename: str = "", tokenize=None):
+    """tokenize(kind, value) -> token: the caller's session vault, so a value that was
+    already typed in the chat keeps the same token inside the file."""
+    marker = _SESSION_TOKENIZER.set(tokenize)
+    try:
+        return _protect_file_bytes(raw, mime, mode, filename)
+    finally:
+        _SESSION_TOKENIZER.reset(marker)
+
+
+def _protect_file_bytes(raw: bytes, mime: str = "", mode: str = "token", filename: str = ""):
     """Mask one uploaded file.
 
     Returns {"status", "kind", "mime_type", "bytes", "mapping", "count", "notes"}.

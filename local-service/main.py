@@ -209,15 +209,24 @@ async def protect_file(
     """
     check_token(x_govshield_token)
     raw = await file.read()
+    pid, created = _acquire(session_id)     # the session's vault gives the file the same tokens as typed text
+
+    def _drop_empty():
+        if created:                          # nothing was sent: do not leave an empty session
+            with _LOCK:
+                _close(session_id)
+
     try:
-        result = protect_file_bytes(raw, file.content_type or "", mode, file.filename or "")
+        result = protect_file_bytes(raw, file.content_type or "", mode, file.filename or "",
+                                    tokenize=lambda kind, value: pipeline.tokenize(pid, kind, value))
     except Blocked as exc:
+        _drop_empty()
         return {"status": "blocked", "outbound_allowed": False, "reason": exc.reason}
     except Exception as exc:                 # Fail-closed; only the type, never the text
+        _drop_empty()
         return {"status": "blocked", "outbound_allowed": False,
                 "reason": "error: %s" % type(exc).__name__}
 
-    _acquire(session_id)
     with _LOCK:
         entry = SESSIONS.get(session_id)
         if entry is not None:
