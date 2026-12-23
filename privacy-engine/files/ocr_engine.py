@@ -215,13 +215,22 @@ def _analyze(lines):
     return entities, low, types, mean_conf, len(words)
 
 
-def _paint(img, boxes):
+# Cover colour of the places that cannot become a token (unclear or unread words, doubtful items).
+# Token mode (the browser extension) uses a light grey box with a thin outline instead of black,
+# so the page stays readable for the AI and looks clean. The pixels underneath are overwritten
+# either way, so nothing of the original remains. redact mode keeps black.
+BLACK = (0, 0, 0)
+TOKEN_COVER = tuple(int(x) for x in os.environ.get("GOVSHIELD_OCR_COVER_COLOR", "215,215,215").split(","))
+COVER_LINE = (120, 120, 120)
+
+
+def _paint(img, boxes, fill=BLACK, line=None):
     out = img.copy()
     draw = ImageDraw.Draw(out)
     for w in boxes:
         pad = max(3, int(w.height * 0.2))
         draw.rectangle([w.left - pad, w.top - pad, w.left + w.width + pad, w.top + w.height + pad],
-                       fill=(0, 0, 0))
+                       fill=fill, outline=line)
     return out
 
 
@@ -429,7 +438,7 @@ def _render_token_page(img, entities, black_words, all_words, vault, trusted=Non
     boxes = [w for w in black_words if id(w) not in absorbed]
     done = {id(e) for e, _ in plans}
     boxes += [w for e in ordered if id(e) not in done for w in e.words]
-    out = _paint(img, boxes)
+    out = _paint(img, boxes, TOKEN_COVER, COVER_LINE)
     draw = ImageDraw.Draw(out)
     count, placements = 0, []
     for ent, plan in plans:
@@ -611,8 +620,9 @@ def _protect_image_core(img, mode="redact", vault=None, review=None, max_unread=
             break
         if attempt == REPAIR_ROUNDS or not repair:
             raise OcrBlocked(reason)
-        protected = _clean_copy(_paint(protected, repair))
-        verify_img = _clean_copy(_paint(verify_img, repair))
+        fill, line = (TOKEN_COVER, COVER_LINE) if mode == "token" else (BLACK, None)
+        protected = _clean_copy(_paint(protected, repair, fill, line))
+        verify_img = _clean_copy(_paint(verify_img, repair, fill, line))
         types["REPAIRED"] += len(repair)
     return protected, types
 
