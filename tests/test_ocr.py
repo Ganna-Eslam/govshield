@@ -486,9 +486,11 @@ def test_unread_ink(tmp):
     finally:
         ocr_ink.MODE = old
 
-    # token mode: unread ink is a black box with no mapping entry
+    # token mode: unread ink is covered by a light grey box (never black) with no mapping entry
     r = protect_file(src, os.path.join(tmp, "faint.tok.png"), "token", ImageVault())
-    assert r["mapping"] == {} and area(os.path.join(tmp, "faint.tok.png")) < 200
+    assert r["mapping"] == {}
+    _g = np.asarray(Image.open(os.path.join(tmp, "faint.tok.png")).convert("L"))[380:450, 60:480]
+    assert ((_g > 190) & (_g < 235)).mean() > 0.2 and (_g < 60).mean() < 0.01
 
     # nothing to find on ordinary pages: clean text, quality variants, a table with rules, a checkbox
     def unread(img):
@@ -594,3 +596,19 @@ if __name__ == "__main__":
         test_unread_ink(tmp)
         test_api(tmp)
     print("ALL PASSED")
+
+
+def test_token_mode_has_no_black_cover(tmp):
+    """Token mode (browser extension) covers what it cannot tokenise with a light grey box, not black."""
+    import numpy as np
+    src = os.path.join(tmp, "nb.png")
+    _faint_page(16).save(src)
+    out = os.path.join(tmp, "nb.tok.png")
+    protect_file(src, out, "token", ImageVault())
+    a = np.asarray(Image.open(out).convert("L"))
+    box = a[380:450, 60:480]
+    assert (box < 60).mean() < 0.01, "no black cover expected in token mode"
+    assert ((box > 190) & (box < 235)).mean() > 0.2, "the unread ink must be covered by the grey box"
+    out2 = os.path.join(tmp, "nb.red.png")
+    protect_file(src, out2)                      # redact mode keeps black
+    assert (np.asarray(Image.open(out2).convert("L"))[380:450, 60:480] < 60).mean() > 0.05
