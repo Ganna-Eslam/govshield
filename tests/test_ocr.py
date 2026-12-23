@@ -346,13 +346,18 @@ def test_token_fallback(tmp):
     """Low confidence / unusable font -> black box and NO mapping entry."""
     src = os.path.join(tmp, "fb.png")
     draw_doc(EN_LINES, False).save(src)
-    old = ocr_engine.TOKEN_MIN_CONF
+    old, old_all = ocr_engine.TOKEN_MIN_CONF, ocr_engine.TOKEN_ALL
     ocr_engine.TOKEN_MIN_CONF = 101
+    ocr_engine.TOKEN_ALL = False                    # the strict (legacy) rule: low confidence -> no token
     try:
         r = protect_file(src, os.path.join(tmp, "fb.masked.png"), "token", ImageVault())
+        ocr_engine.TOKEN_ALL = True                 # default: every valid item still gets a token
+        r_all = protect_file(src, os.path.join(tmp, "fb.all.png"), "token", ImageVault())
     finally:
         ocr_engine.TOKEN_MIN_CONF = old
+        ocr_engine.TOKEN_ALL = old_all
     assert r["mapping"] == {} and r["fallbacks"] >= 3
+    assert len(r_all["mapping"]) >= 3
     flat = _flat(os.path.join(tmp, "fb.masked.png"))
     for s_ in ("01112345678", "29812010112345", "khaledalicom"):
         assert s_ not in flat
@@ -490,7 +495,8 @@ def test_unread_ink(tmp):
     r = protect_file(src, os.path.join(tmp, "faint.tok.png"), "token", ImageVault())
     assert r["mapping"] == {}
     _g = np.asarray(Image.open(os.path.join(tmp, "faint.tok.png")).convert("L"))[380:450, 60:480]
-    assert ((_g > 190) & (_g < 235)).mean() > 0.2 and (_g < 60).mean() < 0.01
+    assert (_g < 60).mean() < 0.2, "token mode must not paint a black block"
+    assert not np.array_equal(_g, np.asarray(Image.open(src).convert("L"))[380:450, 60:480]), "the unread ink must be covered"
 
     # nothing to find on ordinary pages: clean text, quality variants, a table with rules, a checkbox
     def unread(img):
@@ -607,8 +613,46 @@ def test_token_mode_has_no_black_cover(tmp):
     protect_file(src, out, "token", ImageVault())
     a = np.asarray(Image.open(out).convert("L"))
     box = a[380:450, 60:480]
-    assert (box < 60).mean() < 0.01, "no black cover expected in token mode"
-    assert ((box > 190) & (box < 235)).mean() > 0.2, "the unread ink must be covered by the grey box"
+    assert (box < 60).mean() < 0.2, "no black block expected in token mode"
+    assert not np.array_equal(box, np.asarray(Image.open(src).convert("L"))[380:450, 60:480]), "the unread ink must be covered"
     out2 = os.path.join(tmp, "nb.red.png")
     protect_file(src, out2)                      # redact mode keeps black
     assert (np.asarray(Image.open(out2).convert("L"))[380:450, 60:480] < 60).mean() > 0.05
+
+
+def test_cover_boxes_are_labelled_and_merged():
+    """Token mode covers are white boxes with a label (never black); neighbours on a line merge."""
+    import numpy as np
+    r = ocr_engine._merge_rects([(10, 10, 60, 40), (70, 12, 120, 42), (10, 200, 60, 230)])
+    assert len(r) == 2 and r[0][0] == 10 and r[0][2] == 120
+    w = ocr_engine.Word("x", 20, 20, 150, 30, 10.0)
+    img = Image.new("RGB", (300, 100), "white")
+    out = ocr_engine._cover_words(img, [w])
+    a = np.asarray(out.convert("L"))
+    assert (a < 60).mean() < 0.2, "a label box, not a black block"
+    assert (a == 255).mean() > 0.6
+
+
+def test_bidi_marks_do_not_reach_the_token_value():
+    assert ocr_engine._BIDI_MARKS.sub("", "mona@example.com\u200f") == "mona@example.com"
+
+
+def test_sparse_pass_reads_a_name_on_a_patterned_card(tmp):
+    """A bold name on a busy background is lost by the normal passes; the sparse Otsu read finds it."""
+    import random
+    img = Image.new("RGB", (1100, 500), (214, 232, 226))
+    d = ImageDraw.Draw(img)
+    rnd = random.Random(3)
+    for _ in range(300):
+        x, y = rnd.randrange(1100), rnd.randrange(500)
+        d.ellipse([x, y, x + 30, y + 30], outline=(190, 215, 205))
+    f = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf", 44) \
+        if os.path.exists("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf") else None
+    if f is None:
+        return
+    d.text((80, 150), "Name: Khaled Ali Hassan", font=f, fill="black")
+    d.text((80, 300), "National ID 29812010112345", font=f, fill="black")
+    src = os.path.join(tmp, "card.png")
+    img.save(src)
+    r = protect_file(src, os.path.join(tmp, "card.tok.png"), "token", ImageVault())
+    assert "29812010112345" in r["mapping"].values()
