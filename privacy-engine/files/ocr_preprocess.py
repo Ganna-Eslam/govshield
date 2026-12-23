@@ -43,6 +43,30 @@ def adaptive_available():
     return MODE != "basic" and cv2 is not None
 
 
+def _otsu_threshold(hist):
+    """Otsu's threshold from a 256-bin histogram: the cut that best separates dark text from background."""
+    hist = hist[:256]
+    total = sum(hist)
+    if not total:
+        return 128
+    sum_all = sum(i * c for i, c in enumerate(hist))
+    w0 = sum0 = 0
+    best, thr = -1.0, 128
+    for t in range(256):
+        w0 += hist[t]
+        if not w0:
+            continue
+        w1 = total - w0
+        if not w1:
+            break
+        sum0 += t * hist[t]
+        m0, m1 = sum0 / w0, (sum_all - sum0) / w1
+        between = w0 * w1 * (m0 - m1) ** 2
+        if between > best:
+            best, thr = between, t
+    return thr
+
+
 @dataclass
 class Prepared:
     """The OCR copy of one picture. `matrix` maps original pixels to OCR pixels."""

@@ -26,3 +26,11 @@ kuwait الكويت qatar قطر doha الدوحة الأردن amman عمان l
 # كلمات عامة بتظهر في الأسئلة وفي رؤوس الأعمدة
 الاسماء الأسماء الاسم names name customer customers client clients city cities country phone email
 employees employee users user
+# مهن وألقاب وظيفية (الموديل بيحسبها اسم شخص أحيانًا)
+مهندس مهندسة محاسب محاسبة دكتور دكتورة طبيب طبيبة صيدلي صيدلانية معلم معلمة مدرس مدرسة موظف موظفة
+مدير مديرة محامي محامية ممرض ممرضة سائق طالب طالبة مبرمج مبرمجة مصمم مصممة فني فنية مشرف مشرفة
+engineer accountant doctor physician pharmacist teacher manager student driver lawyer nurse developer designer technician supervisor
+# عناوين حقول الفورم
+الوظيفة الوظيفه المدينة المدينه العنوان الجنسية الجنسيه المهنة المهنه
+"الرقم القومي" "رقم الموبايل" "رقم الهاتف" "رقم التليفون" "البريد الإلكتروني" "البريد الالكتروني"
+address occupation job nationality

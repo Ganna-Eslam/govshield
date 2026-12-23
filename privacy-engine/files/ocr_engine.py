@@ -39,6 +39,11 @@ if _here not in sys.path:
 
 from file_masker import _resolve, find_addresses  # noqa: E402
 from detect import detect  # noqa: E402
+try:
+    from not_names import is_not_name  # noqa: E402
+except ImportError:                       # pragma: no cover
+    def is_not_name(_v):
+        return False
 import ocr_rules  # noqa: E402
 import ocr_ink  # noqa: E402
 import ocr_preprocess  # noqa: E402
@@ -60,7 +65,13 @@ ALLOW_NO_TEXT = os.environ.get("GOVSHIELD_OCR_ALLOW_NO_TEXT", "0") == "1"
 REPAIR_ROUNDS = int(os.environ.get("GOVSHIELD_OCR_REPAIR_ROUNDS", "2"))
 TOKEN_MIN_CONF = float(os.environ.get("GOVSHIELD_OCR_TOKEN_MIN_CONF", "60"))  # below: black box, no token
 MIN_TOKEN_FONT = int(os.environ.get("GOVSHIELD_OCR_TOKEN_MIN_FONT", "13"))    # px, smaller is not legible
+TOKEN_ALL = os.environ.get("GOVSHIELD_OCR_TOKEN_ALL", "1") != "0"             # token mode: a token for every sensitive item, whatever the OCR confidence
+LABEL_MIN_FONT = int(os.environ.get("GOVSHIELD_OCR_LABEL_MIN_FONT", "9"))     # px, smallest label drawn on a cover
+HIDDEN_LABEL = "[[HIDDEN]]"
 PASSES = ("gray_psm3", "binary_psm6")
+# an extra, sparse-text read (names and fields scattered over a card or a form, on a busy background).
+# It only adds findings (more tokens, more covers); the check after protection still uses PASSES.
+SPARSE_PASS = ("otsu_psm11",) if os.environ.get("GOVSHIELD_OCR_SPARSE", "1") != "0" else ()
 MODES = ("redact", "token")
 
 Image.MAX_IMAGE_PIXELS = MAX_PIXELS
@@ -138,8 +149,10 @@ def _ocr_words(img, kind, prep=None):
     straightened or enlarged copy. Pass `prep` (ocr_preprocess.prepare(img)) to reuse one copy
     for both passes."""
     pt = _configure()
+    if kind.startswith("otsu"):
+        return _ocr_words_sparse(pt, img, kind)
     prep = prep or ocr_preprocess.prepare(img)
-    psm = 6 if kind.endswith("psm6") else 3
+    psm = 11 if kind.endswith("psm11") else 6 if kind.endswith("psm6") else 3
     try:
         data = pt.image_to_data(prep.for_pass(kind), lang=LANGS, config=f"--psm {psm}",
                                 output_type=pt.Output.DICT, timeout=TIMEOUT)
@@ -164,6 +177,34 @@ def _ocr_words(img, kind, prep=None):
     return list(lines.values())
 
 
+def _ocr_words_sparse(pt, img, kind):
+    """Sparse-text read of the ORIGINAL picture cut at Otsu's threshold (no flattening): a bold name
+    on a patterned card is lost by the normal passes but readable this way. Boxes need no mapping."""
+    g = ImageOps.grayscale(img)
+    t = ocr_preprocess._otsu_threshold(g.histogram())
+    bw = g.point(lambda p, t=t: 255 if p > t else 0)
+    try:
+        data = pt.image_to_data(bw, lang=LANGS, config="--psm 11",
+                                output_type=pt.Output.DICT, timeout=TIMEOUT)
+    except Exception:
+        raise OcrBlocked("OCR failed or timed out")
+    words, lines = [], {}
+    for i, txt in enumerate(data["text"]):
+        txt = (txt or "").strip()
+        try:
+            conf = float(data["conf"][i])
+        except (TypeError, ValueError):
+            conf = -1.0
+        if not txt or conf < 0:
+            continue
+        w = Word(txt, data["left"][i], data["top"][i], data["width"][i], data["height"][i], conf)
+        key = (data["block_num"][i], data["par_num"][i], data["line_num"][i])
+        w.line = hash(key) & 0xFFFFFFF
+        lines.setdefault(key, []).append(w)
+        words.append(w)
+    return list(lines.values())
+
+
 def _build_text(lines):
     """Join words into page text and remember each word's character span."""
     parts, pos = [], 0
@@ -178,6 +219,10 @@ def _build_text(lines):
         parts.append("\n")
         pos += 1
     return "".join(parts)
+
+
+# invisible direction marks the OCR puts around Arabic text; they must not reach a token's value
+_BIDI_MARKS = re.compile("[\u200e\u200f\u202a-\u202e\u2066-\u2069]")
 
 
 @dataclass
@@ -201,11 +246,13 @@ def _analyze(lines):
     dets += extra_detections(fixed, text, dets)  # R2/R3: long numbers, IBAN-shaped text
     entities, types, flagged = [], Counter(), set()
     for d in dets:
+        if d.type == "PERSON" and is_not_name(d.value):      # a job title, a city or a field label is not a name
+            continue
         types[d.type] += 1
         idx = [i for i, w in enumerate(words) if w.start < d.end and w.end > d.start]
         if idx:
             flagged.update(idx)
-            entities.append(Entity(d.type, d.value, [words[i] for i in idx]))
+            entities.append(Entity(d.type, _BIDI_MARKS.sub("", d.value), [words[i] for i in idx]))
     low = []
     for i, w in enumerate(words):
         if i not in flagged and w.conf < MIN_WORD_CONF:
@@ -215,16 +262,11 @@ def _analyze(lines):
     return entities, low, types, mean_conf, len(words)
 
 
-# Cover colour of the places that cannot become a token (unclear or unread words, doubtful items).
-# Token mode (the browser extension) uses a light grey box with a thin outline instead of black,
-# so the page stays readable for the AI and looks clean. The pixels underneath are overwritten
-# either way, so nothing of the original remains. redact mode keeps black.
-BLACK = (0, 0, 0)
-TOKEN_COVER = tuple(int(x) for x in os.environ.get("GOVSHIELD_OCR_COVER_COLOR", "215,215,215").split(","))
-COVER_LINE = (120, 120, 120)
+BLACK = (0, 0, 0)   # redact mode only; token mode never paints black (see _render_token_page)
 
 
 def _paint(img, boxes, fill=BLACK, line=None):
+    """redact mode: black boxes."""
     out = img.copy()
     draw = ImageDraw.Draw(out)
     for w in boxes:
@@ -352,7 +394,7 @@ def _word_rect(w):
     return (w.left, w.top, w.left + w.width, w.top + w.height)
 
 
-def _plan_token(ent, tok, size, others, placed, extra=()):
+def _plan_token(ent, tok, size, others, placed, extra=(), min_font=None):
     """Choose a rectangle and font so the token is legible. None -> use a black box."""
     W_img, H_img = size
     ws = list(ent.words) + list(extra)
@@ -363,14 +405,15 @@ def _plan_token(ent, tok, size, others, placed, extra=()):
     r = min(W_img, max(w.left + w.width for w in ws) + pad)
     b = min(H_img, max(w.top + w.height for w in ws) + pad)
     H, W, margin = b - t, r - l, 4
-    start = max(MIN_TOKEN_FONT, min(int(H * 0.7), 60))
-    for fs in range(start, MIN_TOKEN_FONT - 1, -1):          # 1) shrink the font to fit
+    mf = MIN_TOKEN_FONT if min_font is None else min_font
+    start = max(mf, min(int(H * 0.7), 60))
+    for fs in range(start, mf - 1, -1):          # 1) shrink the font to fit
         f = _font(fs)
         if f is None:
             return None
         if f.getlength(tok) + 2 * margin <= W:
             return (l, t, r, b), f
-    f = _font(max(MIN_TOKEN_FONT, min(int(H * 0.6), 40)))     # 2) widen into free space
+    f = _font(max(mf, min(int(H * 0.6), 40)))     # 2) widen into free space
     if f is None:
         return None
     extra = int(f.getlength(tok) + 2 * margin - W) + 1
@@ -402,51 +445,141 @@ def _conf_ok(ent):
     return min(confs) >= TOKEN_MIN_CONF
 
 
+def _cover_rect(w):
+    pad = max(3, int(w.height * 0.2))
+    return (w.left - pad, w.top - pad, w.left + w.width + pad, w.top + w.height + pad)
+
+
+def _union_rect(words, size=None):
+    rs = [_cover_rect(w) for w in words]
+    r = (min(x[0] for x in rs), min(x[1] for x in rs), max(x[2] for x in rs), max(x[3] for x in rs))
+    if size:
+        r = (max(0, r[0]), max(0, r[1]), min(size[0], r[2]), min(size[1], r[3]))
+    return r
+
+
+def _merge_rects(rects):
+    """Neighbouring boxes on one line become one box, so a cover is one label and not five slivers."""
+    rects = sorted(rects, key=lambda r: (round((r[1] + r[3]) / 2 / 10), r[0]))
+    out = []
+    for r in rects:
+        for i, o in enumerate(out):
+            h = max(r[3] - r[1], o[3] - o[1])
+            oy = min(r[3], o[3]) - max(r[1], o[1])
+            gap = max(r[0], o[0]) - min(r[2], o[2])
+            if oy >= 0.5 * min(r[3] - r[1], o[3] - o[1]) and gap <= 1.5 * h:
+                out[i] = (min(r[0], o[0]), min(r[1], o[1]), max(r[2], o[2]), max(r[3], o[3]))
+                break
+        else:
+            out.append(tuple(r))
+    return out
+
+
+def _draw_label_box(draw, rect, label):
+    """White box with a thin outline and `label` inside (shrunk to fit; omitted if nothing fits)."""
+    l, t, r, b = [int(x) for x in rect]
+    draw.rectangle([l, t, r, b], fill=(255, 255, 255), outline=(0, 0, 0), width=2)
+    H, W = b - t, r - l
+    for fs in range(max(LABEL_MIN_FONT, min(int(H * 0.7), 40)), LABEL_MIN_FONT - 1, -1):
+        f = _font(fs)
+        if f is None:
+            return
+        if f.getlength(label) + 8 <= W:
+            draw.text(((l + r) / 2, (t + b) / 2), label, font=f, fill=(0, 0, 0), anchor="mm")
+            return
+
+
+def _cover_words(img, words, label=HIDDEN_LABEL):
+    """Token mode: cover words with labelled white boxes (never black)."""
+    out = img.copy()
+    draw = ImageDraw.Draw(out)
+    for r in _merge_rects([_cover_rect(w) for w in words]):
+        _draw_label_box(draw, r, label)
+    return out
+
+
+def _line_groups(words):
+    g = {}
+    for w in words:
+        g.setdefault(w.line, []).append(w)
+    return sorted(g.values(), key=lambda ws: (min(w.top for w in ws), min(w.left for w in ws)))
+
+
+def _overlap(a, b, frac=0.3):
+    ix = max(0, min(a[2], b[2]) - max(a[0], b[0]))
+    iy = max(0, min(a[3], b[3]) - max(a[1], b[1]))
+    small = min((a[2] - a[0]) * (a[3] - a[1]), (b[2] - b[0]) * (b[3] - b[1]))
+    return small > 0 and ix * iy >= frac * small
+
+
 def _render_token_page(img, entities, black_words, all_words, vault, trusted=None):
-    """Black boxes first, then tokens on white boxes. Returns (image, tokens placed)."""
+    """Every sensitive item becomes a token on a white box (one per line it spans). What cannot be a
+    reversible token (card numbers, secrets, anything with no room) gets a `[[TYPE]]` label, and
+    unclear or unread words a `[[HIDDEN]]` label. Nothing is painted black. Returns (image, placements);
+    placements with "cover": True are only for the re-read check."""
     ordered = sorted(entities, key=lambda e: (min(w.top for w in e.words), min(w.left for w in e.words)))
-    # a box from the other OCR pass that sits on the same item is merged into the token box,
-    # so no black sliver is left next to it; it still gets covered, just by the token box
-    absorbed, extras = set(), {}
+    units, cover_items = [], []                # units: (ent, words, first_line_of_ent)
     for ent in ordered:
-        u = (min(w.left for w in ent.words), min(w.top for w in ent.words),
-             max(w.left + w.width for w in ent.words), max(w.top + w.height for w in ent.words))
-        extras[id(ent)] = []
-        for w in black_words:
+        groups = _line_groups(ent.words)
+        eligible = ent.type in TOKENIZABLE and ent.type not in NEVER_TOKEN
+        if eligible and ent.type in SELF_CHECKING:
+            # a value that checks itself (ID, phone, IBAN...) must pass its check and sit on ONE line:
+            # a misread or split number would put a wrong value in the token (and could swallow its neighbours)
+            eligible = len(groups) == 1 and _value_ok(ent)
+            if eligible and not TOKEN_ALL:
+                eligible = (trusted is None or id(ent) in trusted) and _conf_ok(ent)
+        elif eligible and not TOKEN_ALL:
+            eligible = ((trusted is None or id(ent) in trusted)
+                        and len(groups) == 1 and _conf_ok(ent))
+        for i, ws in enumerate(groups):
+            if eligible:
+                units.append((ent, ws, i == 0))
+            else:
+                cover_items.append((_union_rect(ws, img.size), f"[[{ent.type}]]", ws))
+                vault.fallbacks += 1
+    absorbed, placed, plans = set(), [], []
+    for ent, ws, first in units:
+        u = (min(w.left for w in ws), min(w.top for w in ws),
+             max(w.left + w.width for w in ws), max(w.top + w.height for w in ws))
+        extra = []
+        for w in black_words:                  # a box from the other OCR pass on the same item is merged
             r = _word_rect(w)
             ix = max(0, min(u[2], r[2]) - max(u[0], r[0]))
             iy = max(0, min(u[3], r[3]) - max(u[1], r[1]))
             if ix * iy >= 0.3 * (w.width * w.height):
-                extras[id(ent)].append(w)
+                extra.append(w)
+        sub = Entity(ent.type, ent.value, ws)
+        tok = vault.peek(ent.type, ent.value)
+        plan = _plan_token(sub, tok, img.size, all_words, placed, extra)
+        if plan is None:                       # no room at a legible size: allow a smaller font
+            plan = _plan_token(sub, tok, img.size, all_words, placed, extra, min_font=LABEL_MIN_FONT)
+        if plan is None:
+            cover_items.append((_union_rect(ws + extra, img.size), f"[[{ent.type}]]", ws))
+            vault.fallbacks += 1
+            for w in extra:
+                absorbed.add(id(w))
+            continue
+        plans.append((ent, plan, first))
+        placed.append(plan[0])
+        for w in extra:
+            absorbed.add(id(w))
+    rest = [w for w in black_words if id(w) not in absorbed]
     out = img.copy()
     draw = ImageDraw.Draw(out)
-    placed, count, plans = [], 0, []
-    for ent in ordered:
-        ok = (ent.type not in NEVER_TOKEN
-              and (trusted is None or id(ent) in trusted)
-              and len({w.line for w in ent.words}) == 1
-              and _conf_ok(ent))
-        plan = (_plan_token(ent, vault.peek(ent.type, ent.value), img.size, all_words, placed, extras[id(ent)])
-                if ok else None)
-        if plan is None:
-            vault.fallbacks += 1                  # cannot tokenise safely -> irreversible black box
-            continue
-        plans.append((ent, plan))
-        placed.append(plan[0])
-        for w in extras[id(ent)]:
-            absorbed.add(id(w))
-    boxes = [w for w in black_words if id(w) not in absorbed]
-    done = {id(e) for e, _ in plans}
-    boxes += [w for e in ordered if id(e) not in done for w in e.words]
-    out = _paint(img, boxes, TOKEN_COVER, COVER_LINE)
-    draw = ImageDraw.Draw(out)
-    count, placements = 0, []
-    for ent, plan in plans:
+    placements = []
+    for r in _merge_rects([_cover_rect(w) for w in rest]):
+        _draw_label_box(draw, r, HIDDEN_LABEL)
+        placements.append({"rect": tuple(int(x) for x in r), "cover": True})
+    for rect, label, _ws in cover_items:
+        _draw_label_box(draw, rect, label)
+        placements.append({"rect": tuple(int(x) for x in rect), "cover": True})
+    for ent, (rect, f), first in plans:
         tok = vault.token_for(ent.type, ent.value)
-        rect, f = plan
         draw.rectangle(rect, fill=(255, 255, 255), outline=(0, 0, 0), width=2)
         draw.text(((rect[0] + rect[2]) / 2, (rect[1] + rect[3]) / 2), tok, font=f, fill=(0, 0, 0), anchor="mm")
-        count += 1
+        if not first:
+            placements.append({"rect": tuple(int(x) for x in rect), "cover": True})
+            continue
         u = _ent_rect(ent)
         pad = 6
         placements.append({"token": tok, "type": ent.type, "value": ent.value, "rect": rect,
@@ -536,12 +669,13 @@ def _protect_image_core(img, mode="redact", vault=None, review=None, max_unread=
     passes, types = [], Counter()
     total_words, best_conf = 0, 0.0
     prep = ocr_preprocess.prepare(img)          # one OCR copy for both passes
-    for kind in PASSES:
+    for kind in PASSES + SPARSE_PASS:
         lines = _ocr_words(img, kind, prep)
         ents, low, t, mean_conf, n = _analyze(lines)
         passes.append((lines, ents, low))
         total_words = max(total_words, n)
-        best_conf = max(best_conf, mean_conf)
+        if kind in PASSES:
+            best_conf = max(best_conf, mean_conf)
         for k, v in t.items():
             types[k] = max(types[k], v)   # same item seen by both passes counts once
     if total_words == 0:
@@ -552,7 +686,9 @@ def _protect_image_core(img, mode="redact", vault=None, review=None, max_unread=
         raise OcrBlocked("text too unclear to verify")
 
     # text-like ink that no OCR pass read: cover it (we cannot know what it says)
-    read_words = [w for lines, _e, _l in passes for ln in lines for w in ln]
+    nmain = len(PASSES)
+    read_words = [w for k, (lines, _e, _l) in enumerate(passes) for ln in lines for w in ln
+                  if k < nmain or w.conf >= MIN_WORD_CONF]       # the sparse read is noisy: only its sure words count
     found = ocr_ink.find_unread(img, read_words, max_unread)
     if found is None:
         raise OcrBlocked("too much unreadable content (cannot verify)")
@@ -564,6 +700,7 @@ def _protect_image_core(img, mode="redact", vault=None, review=None, max_unread=
 
     originals = set()
     low_eff = _confirmed_low(passes)
+    low_eff = [low if k < nmain else [] for k, low in enumerate(low_eff)]   # the sparse read adds findings, not guesses
     if mode == "redact":
         boxes = list(unread)
         for (_, ents, _low), low in zip(passes, low_eff):
@@ -580,10 +717,23 @@ def _protect_image_core(img, mode="redact", vault=None, review=None, max_unread=
         others = [e for _, ents, _low in passes[1:] for e in ents]
         trusted = {id(e) for e in ents0
                    if _value_ok(e) and _trusted_without_agreement(e, others)}
-        rendered, placements = _render_token_page(img, ents0, black, all_words, vault, trusted)
+        # an item that only the other pass recognised (it read that line better) gets a token too,
+        # placed on that pass's words; items both passes saw are not doubled
+        extra_ents = []
+        for lines_k, ents_k, _low_k in passes[1:]:
+            for e in ents_k:
+                if e.type not in TOKENIZABLE or e.type in NEVER_TOKEN:
+                    continue
+                if any(_overlap(_ent_rect(e), _ent_rect(o)) for o in list(ents0) + extra_ents):
+                    continue
+                extra_ents.append(e)
+                all_words += [w for ln in lines_k for w in ln if not any(w is x for x in all_words)]
+        rendered, placements = _render_token_page(img, list(ents0) + extra_ents, black, all_words, vault, trusted)
         if review is not None:
             import io as _io
             for pl in placements:
+                if pl.get("cover"):
+                    continue
                 buf = _io.BytesIO()
                 img.crop(pl["box"]).save(buf, "PNG")
                 review.append({"token": pl["token"], "type": pl["type"], "crop": buf.getvalue()})
@@ -620,9 +770,12 @@ def _protect_image_core(img, mode="redact", vault=None, review=None, max_unread=
             break
         if attempt == REPAIR_ROUNDS or not repair:
             raise OcrBlocked(reason)
-        fill, line = (TOKEN_COVER, COVER_LINE) if mode == "token" else (BLACK, None)
-        protected = _clean_copy(_paint(protected, repair, fill, line))
-        verify_img = _clean_copy(_paint(verify_img, repair, fill, line))
+        if mode == "token":
+            protected = _clean_copy(_cover_words(protected, repair))
+            verify_img = _clean_copy(_cover_words(verify_img, repair))
+        else:
+            protected = _clean_copy(_paint(protected, repair))
+            verify_img = _clean_copy(_paint(verify_img, repair))
         types["REPAIRED"] += len(repair)
     return protected, types
 
