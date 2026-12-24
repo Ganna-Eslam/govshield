@@ -20,11 +20,12 @@ from detect import detect                        # noqa: E402
 from make_testset import parse_source            # noqa: E402
 
 ROWS = parse_source(str(HERE / "testset_source_25.txt"))
-NO_ROUNDTRIP = {"CARD", "SECRET"}                # الكارت والسر بيتشالوا نهائياً (مبيرجعوش)
+NO_ROUNDTRIP = {"CARD", "SECRET", "PASSPORT"}    # الكارت والسر والجواز بيتشالوا نهائياً (مبيرجعوش)
+PUBLIC_KEEP = {"URL", "IP"}                      # Phase 2: URL/IP العامة بتفضل زي ما هي (KEEP)
 
 
 def vals(row):
-    return [row["text"][e["start"]:e["end"]] for e in row["entities"]]
+    return [row["text"][e["start"]:e["end"]] for e in row["entities"] if e["type"] not in PUBLIC_KEEP]
 
 
 def ids(rows):

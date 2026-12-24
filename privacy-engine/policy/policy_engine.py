@@ -7,8 +7,10 @@
 """
 from __future__ import annotations
 
+import ipaddress
 import json
 import re
+from urllib.parse import urlsplit
 from dataclasses import dataclass
 from enum import Enum
 import os
@@ -36,7 +38,7 @@ DEFAULT_ACTIONS = {
     "DOB": Action.TOKEN,
     "IBAN": Action.TOKEN,
     "NID": Action.TOKEN,
-    "PASSPORT": Action.TOKEN,
+    "PASSPORT": Action.REDACT,
     "TAX_ID": Action.TOKEN,
     "COMMERCIAL_REG": Action.TOKEN,
     "PHONE": Action.TOKEN,
@@ -44,8 +46,8 @@ DEFAULT_ACTIONS = {
     "CAR_PLATE": Action.TOKEN,
     "EMAIL": Action.TOKEN,
     "PERSON": Action.TOKEN,
-    "URL": Action.TOKEN,
-    "IP": Action.TOKEN,
+    "URL": Action.KEEP,      # عام وبدون بيانات (شوف _keep_ok). غير كده TOKEN
+    "IP": Action.KEEP,       # عام بس. الخاص/المحلي TOKEN
     "ADDRESS": Action.TOKEN,
     "MRN": Action.TOKEN,
     "HEALTH_INS": Action.TOKEN,
@@ -63,6 +65,38 @@ _TYPE_RE = re.compile(r"^[A-Z][A-Z_]*$")
 _TOP_KEYS = {"types", "allow_values", "hard_block"}
 # private keys and cloud keys: the whole message is BLOCKED even when SECRET is REDACT
 HARD_BLOCK_RE = re.compile(r"PRIVATE KEY|\b(?:AKIA|ASIA)[0-9A-Z]{16}\b")
+
+
+def _public_ip(value: str) -> bool:
+    try:
+        return ipaddress.ip_address(value.strip().strip("[]")).is_global
+    except ValueError:
+        return False
+
+
+def _plain_url(value: str) -> bool:
+    """URL يتساب (KEEP) بس لو مفيهوش يوزر/باسورد ولا query ولا fragment ولا عنوان IP خاص."""
+    v = value.strip()
+    try:
+        u = urlsplit(v if "://" in v else "http://" + v)
+        host = u.hostname or ""
+    except ValueError:
+        return False
+    if u.username or u.password or u.query or u.fragment or not host:
+        return False
+    try:
+        ipaddress.ip_address(host)
+        return _public_ip(host)
+    except ValueError:
+        return "." in host and host.lower() not in ("localhost",)
+
+
+def _keep_ok(vtype: str, value) -> bool:
+    if vtype == "IP":
+        return bool(value) and _public_ip(value)
+    if vtype == "URL":
+        return bool(value) and _plain_url(value)
+    return True
 
 
 def _to_action(x, where: str) -> Action:
@@ -146,6 +180,9 @@ class Policy:
         if value is not None and canonical(vtype, value) in self._allow.get(vtype, ()):
             return Action.KEEP, "allow_value"
         if vtype in self._actions:
+            if (self._actions[vtype] is Action.KEEP and vtype in ("IP", "URL")
+                    and self._actions[vtype] == DEFAULT_ACTIONS.get(vtype) and not _keep_ok(vtype, value)):
+                return Action.TOKEN, "not_public"
             src = "default" if self._actions[vtype] == DEFAULT_ACTIONS.get(vtype) else "override"
             return self._actions[vtype], src
         return FALLBACK, "fallback"
