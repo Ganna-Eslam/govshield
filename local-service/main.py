@@ -222,7 +222,7 @@ async def protect_file(
         # hold every other request (a typed message right after an upload) until it finished
         result = await run_in_threadpool(
             protect_file_bytes, raw, file.content_type or "", mode, file.filename or "",
-            tokenize=lambda kind, value: pipeline.tokenize(pid, kind, value))
+            tokenize=lambda kind, value: pipeline.tokenize(pid, kind, value), session_id=pid)
     except Blocked as exc:
         _drop_empty()
         return {"status": "blocked", "outbound_allowed": False, "reason": exc.reason}

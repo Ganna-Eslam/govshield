@@ -108,6 +108,7 @@ MAX_SEAL_PASSES = 4
 
 KIND_TEXT = "text"
 KIND_XLSX = "xlsx"
+KIND_DOCX = "docx"
 KIND_CSV = "csv"
 KIND_PDF_TEXT = "pdf_text"
 KIND_PDF_OCR = "pdf_ocr"
@@ -141,7 +142,9 @@ def kind_of(mime: str, raw: bytes) -> str:
     if head.startswith(b"%PDF-"):
         return KIND_PDF_TEXT            # decided for real once the pages are read
     if head.startswith((b"PK\x03\x04", b"PK\x05\x06")):
-        return KIND_XLSX if _looks_like_xlsx(raw) else "archive"
+        if _looks_like_xlsx(raw):
+            return KIND_XLSX
+        return KIND_DOCX if _looks_like_docx(raw) else "archive"
     if head.startswith(b"\xd0\xcf\x11\xe0"):
         return "ole2"                   # old .xls, or an encrypted .xlsx
     if head.startswith((b"\x89PNG\r\n\x1a\n", b"\xff\xd8\xff", b"II*\x00", b"MM\x00*", b"BM")):
@@ -191,6 +194,15 @@ def _looks_like_xlsx(raw: bytes) -> bool:
         with zipfile.ZipFile(io.BytesIO(raw)) as zf:
             names = set(zf.namelist())
         return "[Content_Types].xml" in names and any(n.startswith("xl/") for n in names)
+    except Exception:
+        return False
+
+
+def _looks_like_docx(raw: bytes) -> bool:
+    try:
+        with zipfile.ZipFile(io.BytesIO(raw)) as zf:
+            names = set(zf.namelist())
+        return "[Content_Types].xml" in names and "word/document.xml" in names
     except Exception:
         return False
 
@@ -319,6 +331,7 @@ def _sweep(text: str, by_value: dict) -> str:
 _TOKEN_KEY = os.urandom(16)
 # fn(kind, value) -> token from the caller's session vault, set for the length of one call
 _SESSION_TOKENIZER = contextvars.ContextVar("govshield_session_tokenizer", default=None)
+_SESSION_ID = contextvars.ContextVar("govshield_session_id", default=None)   # the vault session (DOCX is masked through the text pipeline)
 _TOKEN_RE = re.compile(r"\[\[([A-Z_]+)_([0-9A-F]{4,64})\]\]")
 _ANY_TOKEN_RE = re.compile(r"\[\[[A-Z][A-Z_]*_[0-9A-F]{1,64}\]\]")
 _BLOCK = "\u2588"
@@ -570,6 +583,67 @@ def _protect_table(raw: bytes, ext: str = ".xlsx"):
 
 def _protect_xlsx(raw: bytes):
     return _protect_table(raw, ".xlsx")
+
+
+# ---------------------------------------------------------------- docx
+MAX_ZIP_ENTRIES = 2000
+MAX_ZIP_UNPACKED = 150 * 1024 * 1024
+MAX_ZIP_RATIO = 200
+
+
+def _check_zip_bomb(raw: bytes, what: str) -> None:
+    """A zip that unpacks into a huge amount of data must not be opened (checked before reading anything)."""
+    try:
+        with zipfile.ZipFile(io.BytesIO(raw)) as zf:
+            infos = zf.infolist()
+    except zipfile.BadZipFile:
+        raise Blocked("the %s file is corrupted" % what)
+    total = sum(i.file_size for i in infos)
+    if len(infos) > MAX_ZIP_ENTRIES or total > MAX_ZIP_UNPACKED or (
+            total > 5 * 1024 * 1024 and total > MAX_ZIP_RATIO * max(1, len(raw))):
+        raise Blocked("the %s file unpacks into too much data, so it was refused" % what)
+
+
+def _protect_docx(raw: bytes):
+    """A Word file, part by part (body, tables, headers, footers, comments, notes, tracked changes,
+    metadata, pictures), through the same text pipeline and the same vault session as typed text:
+    a name keeps one token in the chat and in the file, and the reply restores it."""
+    import docx_masker
+    import pipeline
+
+    _check_zip_bomb(raw, "Word")
+    pid, created = _SESSION_ID.get(), None
+    if pid is None:
+        pid = created = pipeline.new_session()
+    tokens = set()
+    base = docx_masker._default_protect(pid, _policy())
+
+    def protect(text):
+        r = base(text)
+        if r.get("status") == "protected":
+            tokens.update(m.group(0) for m in _TOKEN_RE.finditer(r["safe_text"]))
+        return r
+
+    try:
+        res = docx_masker.protect_docx_bytes(raw, protect=protect, session_id=pid)
+        vault = pipeline._vault(pid)
+        mapping = {}
+        for t in tokens:
+            v = vault.reveal(t)
+            if v is not None:
+                mapping[t] = v
+    except docx_masker.DocxBlocked as exc:
+        raise Blocked("the Word file cannot be protected: %s" % exc)
+    except Blocked:
+        raise
+    except Exception as exc:
+        raise Blocked("the Word file could not be protected (%s)" % type(exc).__name__)
+    finally:
+        if created:
+            pipeline.close_session(created)
+    notes = ["%d paragraph(s) changed, %d picture(s) blanked, comment authors and document properties cleared"
+             % (res.paragraphs_changed, res.images_blanked)]
+    return res.data, mapping, sum(res.counts.values()), notes
 
 
 # ---------------------------------------------------------------- pdf pictures
@@ -1134,13 +1208,16 @@ def _protect_webp(raw: bytes):
 
 
 # ---------------------------------------------------------------- entry point
-def protect_file_bytes(raw: bytes, mime: str = "", mode: str = "token", filename: str = "", tokenize=None):
+def protect_file_bytes(raw: bytes, mime: str = "", mode: str = "token", filename: str = "", tokenize=None,
+                       session_id=None):
     """tokenize(kind, value) -> token: the caller's session vault, so a value that was
     already typed in the chat keeps the same token inside the file."""
     marker = _SESSION_TOKENIZER.set(tokenize)
+    marker_id = _SESSION_ID.set(session_id)
     try:
         return _protect_file_bytes(raw, mime, mode, filename)
     finally:
+        _SESSION_ID.reset(marker_id)
         _SESSION_TOKENIZER.reset(marker)
 
 
@@ -1166,6 +1243,10 @@ def _protect_file_bytes(raw: bytes, mime: str = "", mode: str = "token", filenam
     elif kind == KIND_XLSX:
         out, mapping, count, notes = _protect_xlsx(raw)
         out_mime = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+
+    elif kind == KIND_DOCX:
+        out, mapping, count, notes = _protect_docx(raw)
+        out_mime = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
 
     elif kind == KIND_CSV:
         if len(raw) > MAX_TEXT_BYTES:
@@ -1206,8 +1287,8 @@ def _protect_file_bytes(raw: bytes, mime: str = "", mode: str = "token", filenam
             notes.append("uploaded as %s; ChatGPT may not preview it" % ext)
 
     elif kind == "archive":
-        raise Blocked("this is a zip or a Word document, which GovShield does not open yet; "
-                      "upload the files inside it one by one (DOCX is planned for Phase 2)")
+        raise Blocked("this is a zip archive, which GovShield does not open; "
+                      "upload the files inside it one by one")
     elif kind == "ole2":
         raise Blocked("this is an old or password-protected Excel file, which GovShield does "
                       "not support; save it as .xlsx and upload it again")
