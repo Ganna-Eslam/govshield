@@ -60,6 +60,7 @@ hidden = collect_submodules('uvicorn') + pdf_hidden + pdf2_hidden + gl_hidden + 
     'transformers.pipelines.token_classification',
     'torch._C', 'torch.nn.functional', 'torch.utils.data',
     'tokenizers', 'safetensors.torch', 'python_multipart', 'python_multipart.multipart',
+    'lxml.etree', 'lxml._elementpath',      # DOCX masking
 ]
 
 a = Analysis([str(here / 'launch.py')], pathex=[str(p) for p in paths],
