@@ -67,3 +67,22 @@ def drop_false_people(detections):
     """The detections without the PERSON guesses of a model that are a known place or word."""
     return [d for d in detections
             if not (d.type == "PERSON" and d.source in MODEL_SOURCES and is_not_name(d.value))]
+
+
+_WORDCH = re.compile(r"\w", re.UNICODE)
+
+
+def widen_to_word(detections, text):
+    """A model sometimes returns only the start of a word (Tanta -> Tan). For a PERSON guess of a model the
+    span grows to the whole word, so the not_names check sees "Tanta" and a real name is hidden whole."""
+    for d in detections:
+        if d.type != "PERSON" or d.source not in MODEL_SOURCES:
+            continue
+        s, e = d.start, d.end
+        while s > 0 and _WORDCH.match(text[s - 1]) and _WORDCH.match(text[s]):
+            s -= 1
+        while e < len(text) and _WORDCH.match(text[e]) and _WORDCH.match(text[e - 1]):
+            e += 1
+        if (s, e) != (d.start, d.end):
+            d.start, d.end, d.value = s, e, text[s:e]
+    return detections
