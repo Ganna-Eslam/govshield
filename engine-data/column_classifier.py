@@ -122,12 +122,17 @@ def _signature(s: str) -> str:
     return re.sub(r"[A-Za-z\u0621-\u064A]", "A", re.sub(r"\d", "9", s))
 
 
+# نفس علامات "فاضي" اللي في govshield_data/values.py، عشان "-" في عمود نسب متبوّظش التصنيف
+_NULL_TEXT = {"", "-", "--", "—", "–", "n/a", "na", "#n/a", "null", "none", "nan", "nil",
+              "لا يوجد", "غير متوفر", "غير متاح", "لا ينطبق", "فارغ"}
+
+
 def _is_null(v) -> bool:
     if v is None:
         return True
     if isinstance(v, float) and math.isnan(v):
         return True
-    return isinstance(v, str) and not v.strip()
+    return isinstance(v, str) and v.strip().lower() in _NULL_TEXT
 
 
 @dataclass

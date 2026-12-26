@@ -1,0 +1,63 @@
+{"text": "اسمه مُحَمَّد السيد وبيشتغل في الحسابات", "entities": [{"type": "PERSON", "start": 5, "end": 19}]}
+{"text": "الموظفة عبد الرحمن إبراهيم اتنقلت قسم المشتريات", "entities": [{"type": "PERSON", "start": 8, "end": 26}]}
+{"text": "المهندس عبدالله فتحي راجع العقد", "entities": [{"type": "PERSON", "start": 8, "end": 20}]}
+{"text": "قابلت الدكتورة هبة السيد إبراهيم امبارح", "entities": [{"type": "PERSON", "start": 15, "end": 32}]}
+{"text": "العميل مـحـمـد حسن اشتكى من الفاتورة", "entities": [{"type": "PERSON", "start": 7, "end": 18}]}
+{"text": "اسمي ياسمين خالد ومحتاجة أسأل عن الطلب", "entities": [{"type": "PERSON", "start": 5, "end": 16}]}
+{"text": "المريض عبد العزيز مصطفى حالته مستقرة", "entities": [{"type": "PERSON", "start": 7, "end": 23}]}
+{"text": "الأستاذ سيف الدين حاضر في الاجتماع", "entities": [{"type": "PERSON", "start": 8, "end": 17}]}
+{"text": "المدعو رأفت سلامة اتقبض عليه", "entities": [{"type": "PERSON", "start": 7, "end": 17}]}
+{"text": "أبو مصطفى قال إنه هيجي بكرة", "entities": [{"type": "PERSON", "start": 4, "end": 9}]}
+{"text": "أم يوسف كلمتني الصبح", "entities": [{"type": "PERSON", "start": 3, "end": 7}]}
+{"text": "الحاج سليمان دفع المبلغ", "entities": [{"type": "PERSON", "start": 6, "end": 12}]}
+{"text": "المواطن أحمد علي قدم طلب", "entities": [{"type": "PERSON", "start": 8, "end": 16}]}
+{"text": "اسمها نورهان وعندها ٢٥ سنة", "entities": [{"type": "PERSON", "start": 6, "end": 12}]}
+{"text": "اسمه تامر سليمان ورقمه 01012345678", "entities": [{"type": "PERSON", "start": 5, "end": 16}, {"type": "PHONE", "start": 23, "end": 34}]}
+{"text": "Employee Ahmed Hassan joined in 2020", "entities": [{"type": "PERSON", "start": 9, "end": 21}]}
+{"text": "Please contact Mr. Omar Khaled about the invoice", "entities": [{"type": "PERSON", "start": 19, "end": 30}]}
+{"text": "Customer name: Mona Adel", "entities": [{"type": "PERSON", "start": 15, "end": 24}]}
+{"text": "نور الشمس بتدخل من الشباك", "entities": []}
+{"text": "حسن الأداء هو سبب الترقية", "entities": []}
+{"text": "ورد الجناين مفتحة النهاردة", "entities": []}
+{"text": "الصبر مفتاح الفرج", "entities": []}
+{"text": "تم تحسين الأداء بنسبة كبيرة", "entities": []}
+{"text": "الشركة بتهتم بجودة الخدمة", "entities": []}
+{"text": "صلاح الدين الأيوبي اسم تاريخي بس بيتحمي زي أي اسم", "entities": [{"type": "PERSON", "start": 0, "end": 10}]}
+{"text": "قابلنا نور الدين في المكتب", "entities": [{"type": "PERSON", "start": 7, "end": 16}]}
+{"text": "الموظفة نور اتأخرت", "entities": [{"type": "PERSON", "start": 8, "end": 11}]}
+{"text": "اسمه حسن وعنده موعد", "entities": [{"type": "PERSON", "start": 5, "end": 8}]}
+{"text": "العميل نور محمد بعت الشكوى", "entities": [{"type": "PERSON", "start": 7, "end": 15}]}
+{"text": "الرقم القومي 29801011234567", "entities": [{"type": "NID", "start": 13, "end": 27}]}
+{"text": "رقمه القومي ٢٩٨٠١٠١١٢٣٤٥٦٧ والله أعلم", "entities": [{"type": "NID", "start": 12, "end": 26}]}
+{"text": "بطاقة رقم 29901021234568 صادرة من القاهرة", "entities": [{"type": "NID", "start": 10, "end": 24}]}
+{"text": "الرقم القومي 2 9 8 0 1 0 1 1 2 3 4 5 6 7 متباعد", "entities": [{"type": "NID", "start": 13, "end": 40}]}
+{"text": "NID: 30001011234569", "entities": [{"type": "NID", "start": 5, "end": 19}]}
+{"text": "كلمني على 01012345678", "entities": [{"type": "PHONE", "start": 10, "end": 21}]}
+{"text": "موبايلي ٠١١١٢٣٤٥٦٧٨", "entities": [{"type": "PHONE", "start": 8, "end": 19}]}
+{"text": "رقمي +201234567890 واتساب", "entities": [{"type": "PHONE", "start": 5, "end": 18}]}
+{"text": "call +20 100 123 4567 after five", "entities": [{"type": "PHONE", "start": 5, "end": 21}]}
+{"text": "التليفون الأرضي 02-23456789", "entities": [{"type": "LANDLINE", "start": 16, "end": 27}]}
+{"text": "رقمي 0 1 0 1 2 3 4 5 6 7 8 متباعد", "entities": [{"type": "PHONE", "start": 5, "end": 26}]}
+{"text": "ابعتلي على ahmed.hassan@gmail.com", "entities": [{"type": "EMAIL", "start": 11, "end": 33}]}
+{"text": "بريدي mona_adel99@company.co.uk", "entities": [{"type": "EMAIL", "start": 6, "end": 31}]}
+{"text": "mail me at a h m e d @ g m a i l . c o m", "entities": [{"type": "EMAIL", "start": 11, "end": 40}]}
+{"text": "الكارت 4111111111111111", "entities": [{"type": "CARD", "start": 7, "end": 23}]}
+{"text": "Card 5555 5555 5555 4444 expires soon", "entities": [{"type": "CARD", "start": 5, "end": 24}]}
+{"text": "الحساب GB82WEST12345698765432", "entities": [{"type": "IBAN", "start": 7, "end": 29}]}
+{"text": "password: Hunter2xyz99", "entities": [{"type": "SECRET", "start": 0, "end": 22}]}
+{"text": "مفتاح الدخول AKIAABCDEFGHIJKLMNOP", "entities": [{"type": "SECRET", "start": 13, "end": 33}]}
+{"text": "token = sk-abcdefghijklmnopqrstuvwxyz123456", "entities": [{"type": "SECRET", "start": 8, "end": 43}]}
+{"text": "postgres://admin:hunter2@db.internal:5432/app", "entities": [{"type": "SECRET", "start": 0, "end": 45}]}
+{"text": "السيرفر على 192.168.1.10 ومتصل", "entities": [{"type": "IP", "start": 12, "end": 24}]}
+{"text": "الـ IP العام 8.8.8.8", "entities": [{"type": "IP", "start": 13, "end": 20}]}
+{"text": "زور https://example.org/page للتفاصيل", "entities": [{"type": "URL", "start": 4, "end": 28}]}
+{"text": "الطلب رقم 12345 اتشحن النهاردة", "entities": []}
+{"text": "السعر 1,500 جنيه شامل الضريبة", "entities": []}
+{"text": "اجتماع الساعة 10:30 يوم 2026-11-30", "entities": []}
+{"text": "الصفحة 12 من 340", "entities": []}
+{"text": "نسبة النجاح 85% السنة دي", "entities": []}
+{"text": "عندنا 14 موظف في القسم", "entities": []}
+{"text": "تم تسليم الشحنة في الموعد المحدد", "entities": []}
+{"text": "Please review the attached report before Monday", "entities": []}
+{"text": "The total is 4,200 EGP for 3 items", "entities": []}
+{"text": "الكود الداخلي للمنتج SKU-4471", "entities": []}

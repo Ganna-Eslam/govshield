@@ -38,6 +38,10 @@ def gate_question(question: str, detect, *, max_len: int = 1000) -> GatedQuestio
     except Exception:
         raise QuestionBlocked("DETECT_FAILED") from None
 
+    # القاعدة الموحدة للأسرار: السر مبيتخزنش ومبيترجعش. السؤال اللي فيه سر بيتمنع كله (مفيش placeholder ليه).
+    if any(str(_field(d, "type")).upper() == "SECRET" for d in found):
+        raise QuestionBlocked("SECRET_IN_QUESTION")
+
     spans = sorted(((int(_field(d, "start")), int(_field(d, "end")), str(_field(d, "type"))) for d in found),
                    key=lambda x: (x[0], -(x[1] - x[0])))
     merged: list[tuple[int, int, str]] = []

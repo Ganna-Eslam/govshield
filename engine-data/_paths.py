@@ -3,6 +3,8 @@ import os
 import sys
 
 _BASE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+if _BASE not in sys.path:
+    sys.path.insert(0, _BASE)          # عشان govshield_data (Heba) يتلاقى
 for _sub in ("detection", "policy", "vault"):
     _p = os.path.join(_BASE, "privacy-engine", _sub)
     if _p not in sys.path:

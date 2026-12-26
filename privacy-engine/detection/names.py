@@ -59,6 +59,8 @@ TITLES = {norm_ar(w) for w in TITLES_RAW.split()}
 KUNYA = {norm_ar(w) for w in KUNYA_RAW.split()}
 FATHER_WORDS = {norm_ar(w) for w in FATHER_WORDS_RAW.split()}
 WORD = re.compile(r"[\u0621-\u064A]+")
+# أسماء مركبة بـ"الدين": سيف الدين، صلاح الدين، نور الدين... الكلمتين اسم واحد
+DIN_PREFIX = {norm_ar(w) for w in "صلاح سيف نور علاء عز جمال محيي محي شمس بدر تقي زين نجم ضياء كمال فخر سعد حسام بهاء شهاب ناصر".split()}
 
 
 # ---------------------------------------------------------------- Latin-script names
@@ -160,7 +162,18 @@ class NameRecognizer(Recognizer):
             else:
                 merged.append(cur)
                 k += 1
-        words = [tuple(w) for w in merged]
+        # "سيف الدين" / "صلاح الدين": الكلمتين اسم واحد (بنعامله زي "عبد" عشان يتحمي)
+        merged2, k = [], 0
+        while k < len(merged):
+            cur = merged[k]
+            if (cur[2] in DIN_PREFIX and k + 1 < len(merged) and merged[k + 1][2] == "الدين"
+                    and _adjacent(text, cur[1], merged[k + 1][0])):
+                merged2.append([cur[0], merged[k + 1][1], "عبد"])
+                k += 2
+            else:
+                merged2.append(cur)
+                k += 1
+        words = [tuple(w) for w in merged2]
 
         results = []
         i = 0
