@@ -28,6 +28,7 @@ import os
 import re
 import sys
 import tempfile
+import time
 from collections import Counter
 from dataclasses import dataclass
 
@@ -63,6 +64,17 @@ TIMEOUT = int(os.environ.get("GOVSHIELD_OCR_TIMEOUT", "90"))                # se
 PDF_DPI = int(os.environ.get("GOVSHIELD_OCR_PDF_DPI", "250"))
 ALLOW_NO_TEXT = os.environ.get("GOVSHIELD_OCR_ALLOW_NO_TEXT", "0") == "1"
 REPAIR_ROUNDS = int(os.environ.get("GOVSHIELD_OCR_REPAIR_ROUNDS", "2"))
+# one picture may spend this long on verification/repair; past it the picture is refused (fail closed) instead of
+# looping for minutes on a noisy photo whose read-back text changes every round
+# a phone photo (12 MP) is far more than a page needs to be read: longer side is shrunk to this (0 = never)
+MAX_SIDE = int(os.environ.get("GOVSHIELD_OCR_MAX_SIDE", "2400"))
+IMAGE_DEADLINE = float(os.environ.get("GOVSHIELD_OCR_IMAGE_DEADLINE", "180"))
+_clock = __import__("threading").local()
+
+
+def _expired():
+    d = getattr(_clock, "deadline", None)
+    return d is not None and time.monotonic() > d
 TOKEN_MIN_CONF = float(os.environ.get("GOVSHIELD_OCR_TOKEN_MIN_CONF", "60"))  # below: black box, no token
 MIN_TOKEN_FONT = int(os.environ.get("GOVSHIELD_OCR_TOKEN_MIN_FONT", "13"))    # px, smaller is not legible
 TOKEN_ALL = os.environ.get("GOVSHIELD_OCR_TOKEN_ALL", "1") != "0"             # token mode: a token for every sensitive item, whatever the OCR confidence
@@ -71,6 +83,9 @@ HIDDEN_LABEL = "[[HIDDEN]]"
 # ink that no pass read is read again on its own (one line, enlarged); it stays uncovered only when every word is
 # read with confidence AND is a known harmless word (a field label, a job, a city: not_names.txt)
 REREAD_UNREAD = os.environ.get("GOVSHIELD_OCR_REREAD_UNREAD", "1") != "0"
+REREAD_MAX_BOXES = int(os.environ.get("GOVSHIELD_OCR_REREAD_MAX_BOXES", "6"))      # more ink than this: no re-read
+REREAD_BUDGET = float(os.environ.get("GOVSHIELD_OCR_REREAD_BUDGET", "20"))         # seconds for all re-reads
+SPARSE_MAX_SIDE = int(os.environ.get("GOVSHIELD_OCR_SPARSE_MAX_SIDE", "2400"))     # longest side of the sparse read
 PASSES = ("gray_psm3", "binary_psm6")
 # an extra, sparse-text read (names and fields scattered over a card or a form, on a busy background).
 # It only adds findings (more tokens, more covers); the check after protection still uses PASSES.
@@ -138,7 +153,12 @@ def _load_image(path):
             bg = Image.new("RGB", im.size, (255, 255, 255))
             bg.paste(im, mask=im.split()[-1])
             im = bg
-        return im.convert("RGB")
+        im = im.convert("RGB")
+        side = max(im.size)
+        if MAX_SIDE and side > MAX_SIDE:
+            k = MAX_SIDE / side
+            im = im.resize((max(1, round(im.width * k)), max(1, round(im.height * k))), Image.LANCZOS)
+        return im
     except OcrBlocked:
         raise
     except Image.DecompressionBombError:
@@ -184,6 +204,11 @@ def _ocr_words_sparse(pt, img, kind):
     """Sparse-text read of the ORIGINAL picture cut at Otsu's threshold (no flattening): a bold name
     on a patterned card is lost by the normal passes but readable this way. Boxes need no mapping."""
     g = ImageOps.grayscale(img)
+    # a phone photo is far bigger than the text needs: read a copy of bounded size, map the boxes back
+    shrink = 1.0
+    if max(g.size) > SPARSE_MAX_SIDE:
+        shrink = SPARSE_MAX_SIDE / float(max(g.size))
+        g = g.resize((max(1, int(g.width * shrink)), max(1, int(g.height * shrink))), Image.LANCZOS)
     t = ocr_preprocess._otsu_threshold(g.histogram())
     bw = g.point(lambda p, t=t: 255 if p > t else 0)
     try:
@@ -200,7 +225,8 @@ def _ocr_words_sparse(pt, img, kind):
             conf = -1.0
         if not txt or conf < 0:
             continue
-        w = Word(txt, data["left"][i], data["top"][i], data["width"][i], data["height"][i], conf)
+        w = Word(txt, int(data["left"][i] / shrink), int(data["top"][i] / shrink),
+                 int(data["width"][i] / shrink), int(data["height"][i] / shrink), conf)
         key = (data["block_num"][i], data["par_num"][i], data["line_num"][i])
         w.line = hash(key) & 0xFFFFFFF
         lines.setdefault(key, []).append(w)
@@ -591,6 +617,24 @@ def _render_token_page(img, entities, black_words, all_words, vault, trusted=Non
     return out, placements
 
 
+# in the read-back of the protected picture a name/address GUESSED by a model counts as a leftover only when
+# its words were read at least this well (a real leftover is as clear as the original was)
+VERIFY_MIN_CONF = float(os.environ.get("GOVSHIELD_OCR_VERIFY_MIN_CONF", "75"))
+
+
+def _shaky_guess(ent, originals):
+    """A name/address the model guessed out of badly read words (a noisy photo). In the read-back of
+    the protected picture such garbage is not a leftover: it changes on every read, so covering it only
+    loops. A real leftover is read as well as the original was, or is one of the original values."""
+    if ent.type not in AGREE_ON_TYPE:
+        return False
+    confs = [w.conf for w in ent.words]
+    if sum(confs) / len(confs) >= VERIFY_MIN_CONF:
+        return False
+    v = _norm(ent.value)
+    return not any(o in v or (len(v) >= 5 and v in o) for o in originals)
+
+
 def _leftover(text):
     """Anything sensitive still readable? Same rules as protection, including the OCR rules."""
     fixed = ocr_fix(text)
@@ -646,6 +690,8 @@ def _harmless_box(pt, img, l, t, w, h):
     inside = (l - 4, t - 4, l + w + 4, t + h + 4)
     clean = False
     for _name, cb in crops:
+        if (cb[2] - cb[0]) * (40.0 / max(h, 1)) > 6000:      # a row of a big photo: too slow, the box read must do
+            continue
         base = ImageOps.grayscale(img.crop(cb))
         for target in (40, 32, 48):
             scale = target / max(h, 1)
@@ -685,8 +731,15 @@ def _reread_unread(img, found):
     """The unread-ink boxes that must still be covered (harmless, confidently re-read words are let go)."""
     if not REREAD_UNREAD or not found:
         return found
+    if len(found) > REREAD_MAX_BOXES:           # a busy picture: cover it all, do not spend minutes
+        return found
     pt = _configure()
-    return [b for b in found if not _harmless_box(pt, img, *b)]
+    deadline = time.monotonic() + REREAD_BUDGET
+    keep = []
+    for b in found:
+        if time.monotonic() > deadline or _harmless_box(pt, img, *b) is not True:
+            keep.append(b)
+    return keep
 
 
 def _confirmed_low(passes):
@@ -819,14 +872,17 @@ def _protect_image_core(img, mode="redact", vault=None, review=None, max_unread=
         for kind in PASSES:
             lines = _ocr_words(verify_img, kind, vprep)
             text = _build_text(lines)
-            if _leftover(text):
+            ents, _low, _t, _c, _n = _analyze(lines)
+            ents = [e for e in ents if not _shaky_guess(e, originals)]
+            if ents:
                 reason = reason or "sensitive pattern still readable after protection"
-                ents, _low, _t, _c, _n = _analyze(lines)
                 repair += [w for e in ents for w in e.words]
             elif originals and any(v in _norm(text) for v in originals):
                 reason = reason or "an original value is still readable after protection"
         if reason is None:
             break
+        if _expired():
+            raise OcrBlocked("image took too long to verify (noisy photo)")
         if attempt == REPAIR_ROUNDS or not repair:
             raise OcrBlocked(reason)
         if mode == "token":
@@ -853,6 +909,7 @@ def protect_image_obj(img, mode="redact", vault=None, review=None):
     masked and returned; the original background and portrait never leave. A failed attempt leaves
     nothing in the vault or in `review`."""
     import id_card
+    _clock.deadline = time.monotonic() + IMAGE_DEADLINE
     if id_card.MODE == "off":
         return _protect_image_core(img, mode, vault, review)
 
