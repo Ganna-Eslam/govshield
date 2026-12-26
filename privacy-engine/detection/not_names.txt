@@ -40,3 +40,4 @@ my your name email phone city country
 # عناوين الفورم والعناوين العامة
 استمارة بيانات عميل نموذج فورم
 form customer client data
+قومي القومي شخصي الشخصي
