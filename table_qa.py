@@ -23,6 +23,7 @@ import pandas as pd
 # engine-data/ (Hend): مصنّف الأعمدة + فحص الأسرار + حماية الـDifferencing (الفولدر اسمه فيه شرطة فمش بيتعمله import عادي)
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "engine-data"))
 from classifier_adapter import SecretInTable, check_table, hend_classify, unsure_columns  # noqa: E402,F401
+from value_aliases import alias_values  # noqa: E402
 from differencing import DifferencingBlocked, DifferencingGuard  # noqa: E402,F401
 
 from govshield_data import (ColumnKind, Issue, LLMConfigError, LLMError, OutputPolicy, PlanDeclined,
@@ -81,8 +82,10 @@ def make_provider():
     return AnthropicProvider()
 
 
-def ask(question: str, schema: TableSchema, detect, n_rows: int, provider=None) -> PlannedQuery:
-    return request_plan(question, schema, provider or make_provider(), detect, n_rows=n_rows)
+def ask(question: str, schema: TableSchema, detect, n_rows: int, provider=None,
+        df: pd.DataFrame | None = None) -> PlannedQuery:
+    mask = None if df is None else (lambda text: alias_values(text, df, schema))
+    return request_plan(question, schema, provider or make_provider(), detect, n_rows=n_rows, mask=mask)
 
 
 def manual_plan(question: str, plan_json: str, schema: TableSchema, detect, n_rows: int) -> PlannedQuery:
@@ -298,7 +301,7 @@ def render(st, t, detect, lang: str) -> None:
         with st.spinner(t("qa.planning")):
             try:
                 if use_llm:
-                    planned = ask(question, schema, detect, len(df))
+                    planned = ask(question, schema, detect, len(df), df=df)
                 else:
                     planned = manual_plan(question, plan_json or "", schema, detect, len(df))
                 st.session_state.qa_planned = (planned, kinds)
