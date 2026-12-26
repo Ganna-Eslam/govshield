@@ -36,6 +36,16 @@ def hend_classify(name, values) -> ColumnKind:
     return ColumnKind.CATEGORY if info.categorical else ColumnKind.TEXT
 
 
+def unsure_columns(df) -> list[str]:
+    """أعمدة ثقة المصنّف فيها منخفضة: الشاشة بتطلب من المستخدم يأكدها."""
+    out = []
+    for c in df.columns:
+        values = df[c].tolist()
+        if _fallback(str(c), values) not in _SAFER_FIRST and _classify(c, values).needs_confirmation:
+            out.append(str(c))
+    return out
+
+
 def check_table(df) -> None:
     """يرمي SecretInTable (رسالته فيها رقم العمود بس) لو فيه سر تقني في أي خلية أو عنوان."""
     scan_for_secrets(df)

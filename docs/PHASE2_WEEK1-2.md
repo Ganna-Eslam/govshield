@@ -22,8 +22,11 @@
 - الحالة في الذاكرة (bitmasks) ومبتتكتبش في لوج ولا ملف، وبتتمسح بـ `reset()` عند إغلاق الجلسة.
 - لازم يتنادى قبل `run_protected`. `run_protected` نفسها stateless.
 
-## التوصيل (لسه محتاج قرار Heba/Omnia)
-`docs/patches/table_qa_wiring.patch`: بيغيّر `table_qa.py` بتاع Heba/Omnia: `guess_kinds` يستخدم `hend_classify` + `check_table`، و`run(..., guard=)` يستخدم الـ Differencing. جزء الـ UI (الـ guard في `st.session_state`، ورسالة خطأ لـ `SecretInTable` و`DifferencingBlocked`) لسه محتاج يتكتب وفيه مفاتيح ترجمة جديدة.
+## التوصيل (متعمل)
+`table_qa.py` بيستخدم `hend_classify` و`check_table` و`DifferencingGuard`. الملف اللي فيه سر بيتمنع من الشاشة، والأعمدة اللي ثقتها منخفضة بيظهر تحذير باسمها.
+- الـ guard واحد لكل محتوى جدول في الجلسة. ملف متعدّل (ولو خلية) أو جلسة جديدة = تاريخ جديد.
+- فحص الأسرار على الـ sheet المختارة بس (هي الوحيدة اللي بتتحلل).
+- **Aliases للقيم الفئوية** (`engine-data/value_aliases.py`): قيمة من الجدول مكتوبة في السؤال بتتبعت كـ `[COL_1_VALUE_1]` وبترجع محلياً. قيمة مكتوبة غلط أو باختصار مش بتتمسك.
 
 ## حدود
 - المصنّف اتجرّب على جداول مولّدة صغيرة، مش جداول حقيقية.
