@@ -68,6 +68,9 @@ MIN_TOKEN_FONT = int(os.environ.get("GOVSHIELD_OCR_TOKEN_MIN_FONT", "13"))    # 
 TOKEN_ALL = os.environ.get("GOVSHIELD_OCR_TOKEN_ALL", "1") != "0"             # token mode: a token for every sensitive item, whatever the OCR confidence
 LABEL_MIN_FONT = int(os.environ.get("GOVSHIELD_OCR_LABEL_MIN_FONT", "9"))     # px, smallest label drawn on a cover
 HIDDEN_LABEL = "[[HIDDEN]]"
+# ink that no pass read is read again on its own (one line, enlarged); it stays uncovered only when every word is
+# read with confidence AND is a known harmless word (a field label, a job, a city: not_names.txt)
+REREAD_UNREAD = os.environ.get("GOVSHIELD_OCR_REREAD_UNREAD", "1") != "0"
 PASSES = ("gray_psm3", "binary_psm6")
 # an extra, sparse-text read (names and fields scattered over a card or a form, on a busy background).
 # It only adds findings (more tokens, more covers); the check after protection still uses PASSES.
@@ -631,6 +634,61 @@ def _trusted_without_agreement(ent, others):
     return False
 
 
+def _harmless_box(pt, img, l, t, w, h):
+    """True when the ink in this box, read alone, is only harmless known words read with confidence.
+    Two crops are tried at a few sizes (Tesseract is unstable by size and a tiny crop alone often reads
+    nothing): the box itself, and the whole row band, where only the words that sit inside the box count.
+    One clean read is enough; a confident word that is not a known harmless one keeps the box covered."""
+    pad = max(6, h // 3)
+    x0, y0 = max(0, l - pad), max(0, t - pad)
+    y1 = min(img.height, t + h + pad)
+    crops = (("box", (x0, y0, min(img.width, l + w + pad), y1)), ("row", (0, y0, img.width, y1)))
+    inside = (l - 4, t - 4, l + w + 4, t + h + 4)
+    clean = False
+    for _name, cb in crops:
+        base = ImageOps.grayscale(img.crop(cb))
+        for target in (40, 32, 48):
+            scale = target / max(h, 1)
+            crop = base.resize((max(1, int(base.width * scale)), max(1, int(base.height * scale))), Image.LANCZOS)
+            crop = ImageOps.expand(crop, border=20, fill=255)
+            try:
+                data = pt.image_to_data(crop, lang=LANGS, config="--psm 7", output_type=pt.Output.DICT,
+                                        timeout=TIMEOUT)
+            except Exception:
+                return False
+            read, ok = 0, True
+            for i, txt in enumerate(data["text"]):
+                txt = (txt or "").strip()
+                if not txt:
+                    continue
+                try:
+                    c = float(data["conf"][i])
+                except (TypeError, ValueError):
+                    return False
+                if c < 0:
+                    continue
+                cx = cb[0] + (data["left"][i] + data["width"][i] / 2.0 - 20) / scale
+                cy = cb[1] + (data["top"][i] + data["height"][i] / 2.0 - 20) / scale
+                if not (inside[0] <= cx <= inside[2] and inside[1] <= cy <= inside[3]):
+                    continue                        # a word of another part of the row
+                if c < MIN_WORD_CONF:               # a shaky read proves nothing, either way
+                    ok = False
+                    continue
+                read += 1
+                if not is_not_name(_BIDI_MARKS.sub("", txt)):
+                    return False                    # a confident word that is not a known harmless one
+            clean = clean or (read > 0 and ok)
+    return clean
+
+
+def _reread_unread(img, found):
+    """The unread-ink boxes that must still be covered (harmless, confidently re-read words are let go)."""
+    if not REREAD_UNREAD or not found:
+        return found
+    pt = _configure()
+    return [b for b in found if not _harmless_box(pt, img, *b)]
+
+
 def _confirmed_low(passes):
     """Low-confidence words per pass, minus the ones another pass read confidently (>= MIN_WORD_CONF)
     at the same place: that ink WAS read. Entities are painted separately, so nothing sensitive is
@@ -692,6 +750,7 @@ def _protect_image_core(img, mode="redact", vault=None, review=None, max_unread=
     found = ocr_ink.find_unread(img, read_words, max_unread)
     if found is None:
         raise OcrBlocked("too much unreadable content (cannot verify)")
+    found = _reread_unread(img, found)
     if found and ocr_ink.MODE == "block":
         raise OcrBlocked("text-like content the OCR could not read")
     unread = [Word("", l, t, w, h, 0.0) for l, t, w, h in found]

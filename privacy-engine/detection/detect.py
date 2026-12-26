@@ -23,7 +23,7 @@ from packs import PACK_RECOGNIZERS
 import names as names_mod
 from names import NameRecognizer, norm_ar  # noqa: F401  (norm_ar بيستخدمه file_masker)
 
-from not_names import drop_false_people
+from not_names import drop_false_people, widen_to_word
 
 SEP = r"[\s\-.]?"          # مسافة أو شرطة أو نقطة (010.1234.5678)
 
@@ -102,4 +102,4 @@ def detect(text: str, ml: bool = True) -> list[Detection]:
         mapped.append(d)
 
     # a model's PERSON guess that is a known city or a plain word of the question is let go
-    return merge_detections(drop_false_people(mapped), text)
+    return merge_detections(drop_false_people(widen_to_word(mapped, text)), text)

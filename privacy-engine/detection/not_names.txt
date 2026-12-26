@@ -34,3 +34,9 @@ engineer accountant doctor physician pharmacist teacher manager student driver l
 الوظيفة الوظيفه المدينة المدينه العنوان الجنسية الجنسيه المهنة المهنه
 "الرقم القومي" "رقم الموبايل" "رقم الهاتف" "رقم التليفون" "البريد الإلكتروني" "البريد الالكتروني"
 address occupation job nationality
+# كلمات الضمير في الجمل (عنواني، اسمي...) مش أسماء أشخاص
+عنواني عنوانى اسمي اسمى رقمي رقمى ايميلي إيميلي بريدي موبايلي تليفوني هاتفي مدينتي بلدي وظيفتي شغلي بياناتي
+my your name email phone city country
+# عناوين الفورم والعناوين العامة
+استمارة بيانات عميل نموذج فورم
+form customer client data

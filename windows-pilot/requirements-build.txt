@@ -17,3 +17,5 @@ gliner==0.2.30
 sentencepiece
 # DeBERTa tokenizer conversion (needed by GLiNER's encoder) fails without it.
 protobuf==7.36.2
+# Word (.docx) masking in the local service (privacy-engine/files/docx_masker.py)
+lxml>=5.0
