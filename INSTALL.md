@@ -40,7 +40,7 @@ py -m pip install -r requirements.txt
 ### 3. Name detection models (once, needs the internet)
 
 ```
-py -m pip install torch --index-url https://download.pytorch.org/whl/cpu
+py -m pip install torch==2.15.0 --index-url https://download.pytorch.org/whl/cpu
 py -m pip install -r requirements-ner.txt
 py scripts\model_tools.py download
 py scripts\model_tools.py check
