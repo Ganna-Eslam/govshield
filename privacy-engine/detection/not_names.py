@@ -63,10 +63,22 @@ def is_not_name(value: str) -> bool:
     return bool(n) and any(v in NOT_NAMES for v in _variants(n))
 
 
+# a model also takes the field label itself ("العنوان:") for an address. Only that word is let go: a city or
+# any other address guess of a model is still hidden
+ADDRESS_LABELS = {"العنوان", "عنوان", "العناوين", "عنواني", "address", "addresses", "my address"}
+
+
+def _is_address_label(value: str) -> bool:
+    return _norm(value) in {_norm(x) for x in ADDRESS_LABELS}
+
+
 def drop_false_people(detections):
-    """The detections without the PERSON guesses of a model that are a known place or word."""
+    """The detections without the PERSON guesses of a model that are a known place or word, and the
+    ADDRESS guesses that are only the word "address"."""
     return [d for d in detections
-            if not (d.type == "PERSON" and d.source in MODEL_SOURCES and is_not_name(d.value))]
+            if not (d.source in MODEL_SOURCES and
+                    ((d.type == "PERSON" and is_not_name(d.value)) or
+                     (d.type == "ADDRESS" and _is_address_label(d.value))))]
 
 
 _WORDCH = re.compile(r"\w", re.UNICODE)
