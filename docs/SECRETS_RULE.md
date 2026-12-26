@@ -12,4 +12,4 @@
 6. **تحليل الجداول (Agent):** السر في خلية بيمنع الملف (`check_table` ← `SecretInTable`). السر في السؤال بيمنع السؤال (`QuestionBlocked("SECRET_IN_QUESTION")`). أعمدة النوع SECRET مبتتبعتش للـ LLM ومبتتحسبش.
 7. **الأخطاء والرسائل:** فيها رقم العمود أو النوع بس، مفيهاش قيمة أبداً.
 
-الاختبارات: `tests/test_hard_cases.py`، `tests/test_agent_integration.py`، `tests/test_table_aliases.py`، `tests/test_hard_block.py`.
+الاختبارات: `tests/test_hard_cases.py`، `tests/test_agent_integration.py`، `tests/test_hard_block.py`.

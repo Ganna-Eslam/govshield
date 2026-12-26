@@ -12,11 +12,18 @@ The logic functions take plain arguments so tests run without Streamlit.
 """
 from __future__ import annotations
 
+import hashlib
 import io
 import json
 import os
+import sys
 
 import pandas as pd
+
+# engine-data/ (Hend): مصنّف الأعمدة + فحص الأسرار + حماية الـDifferencing (الفولدر اسمه فيه شرطة فمش بيتعمله import عادي)
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "engine-data"))
+from classifier_adapter import SecretInTable, check_table, hend_classify, unsure_columns  # noqa: E402,F401
+from differencing import DifferencingBlocked, DifferencingGuard  # noqa: E402,F401
 
 from govshield_data import (ColumnKind, Issue, LLMConfigError, LLMError, OutputPolicy, PlanDeclined,
                             PlanRejected, QuestionBlocked, TableSchema, classify_column,
@@ -38,7 +45,9 @@ def load_table(name: str, raw: bytes, sheet_index: int = 0):
 
 
 def guess_kinds(df: pd.DataFrame) -> list[str]:
-    return [classify_column(c, df[c].tolist()).value for c in df.columns]
+    """أي سر تقني في أي خلية أو عنوان = SecretInTable والملف يتمنع كله (docs/SECRETS_RULE.md)."""
+    check_table(df)
+    return [hend_classify(c, df[c].tolist()).value for c in df.columns]
 
 
 def build_schema(df: pd.DataFrame, kinds: list[str], detect) -> TableSchema:
@@ -89,6 +98,10 @@ def manual_plan(question: str, plan_json: str, schema: TableSchema, detect, n_ro
 
 def error_key(exc: Exception) -> tuple[str, dict]:
     """Map an engine error to a translation key. Codes only, never values."""
+    if isinstance(exc, SecretInTable):
+        return "qa.err_secret_file", {}
+    if isinstance(exc, DifferencingBlocked):
+        return ("qa.err_too_many" if exc.code == "TOO_MANY_QUERIES" else "qa.err_differencing"), {}
     if isinstance(exc, QuestionBlocked):
         return "qa.err_question", {"code": exc.code}
     if isinstance(exc, PlanDeclined):
@@ -140,7 +153,10 @@ def describe_plan(plan, schema: TableSchema, t) -> list[str]:
 
 # ------------------------------------------------------------------ run and export
 
-def run(plan, schema: TableSchema, df: pd.DataFrame, lang: str, detect=None):
+def run(plan, schema: TableSchema, df: pd.DataFrame, lang: str, detect=None, guard: DifferencingGuard | None = None):
+    """guard: واحد لكل جلسة (DifferencingGuard). لو سؤال بيعرّف مجموعة صغيرة بالطرح من سؤال قبله يرمي DifferencingBlocked."""
+    if guard is not None:
+        guard.check_and_record(plan, schema, df)
     policy = OutputPolicy(lang=lang, label_is_sensitive=(lambda s: bool(detect(s))) if detect else None)
     return run_protected(plan, schema, df, policy)
 
@@ -186,6 +202,15 @@ def export_xlsx(df: pd.DataFrame) -> bytes:
     return buf.getvalue()
 
 
+def session_guard(state, df: pd.DataFrame) -> DifferencingGuard:
+    """واحد لكل جدول في الجلسة. المفتاح hash للمحتوى، فإعادة رفع نفس الملف مبتمسحش التاريخ."""
+    digest = hashlib.sha256(df.to_csv(index=False).encode("utf-8")).hexdigest()
+    guards = state.setdefault("qa_guards", {})
+    if digest not in guards:
+        guards[digest] = DifferencingGuard(min_group=OutputPolicy().min_group_size)
+    return guards[digest]
+
+
 # ------------------------------------------------------------------ Streamlit tab
 
 def render(st, t, detect, lang: str) -> None:
@@ -203,7 +228,7 @@ def render(st, t, detect, lang: str) -> None:
     sheet = int(st.number_input(t("qa.sheet"), min_value=1, value=1, step=1, key="qa_sheet")) - 1
     file_id = f"{up.name}-{up.size}-{sheet}"
     if st.session_state.get("qa_file_id") != file_id:
-        for k in ("qa_table", "qa_planned", "qa_result", "qa_error"):
+        for k in ("qa_table", "qa_planned", "qa_result", "qa_error", "qa_columns"):
             st.session_state.pop(k, None)
         st.session_state.qa_file_id = file_id
         try:
@@ -225,7 +250,17 @@ def render(st, t, detect, lang: str) -> None:
     # ---- 1. columns: guessed kinds, the user corrects them
     st.markdown(t("qa.step_columns"))
     st.caption(t("qa.columns_note"))
-    guess = guess_kinds(df)
+    if "qa_columns" not in st.session_state:       # مرة واحدة لكل ملف: الفحص مش رخيص
+        try:
+            st.session_state.qa_columns = (guess_kinds(df), unsure_columns(df))
+        except SecretInTable as exc:
+            st.session_state.qa_columns = exc
+    if isinstance(st.session_state.qa_columns, SecretInTable):
+        st.error(t("qa.err_secret_file"))          # الملف كله ممنوع
+        return
+    guess, unsure = st.session_state.qa_columns
+    if unsure:
+        st.warning(t("qa.needs_confirm", cols=", ".join(unsure)))
     edited = st.data_editor(
         pd.DataFrame({"column": list(df.columns), "kind": guess}),
         hide_index=True, disabled=["column"], key=f"qa_kinds_{file_id}",
@@ -293,7 +328,8 @@ def render(st, t, detect, lang: str) -> None:
         st.code(planned.plan.model_dump_json(by_alias=True, exclude_none=True, indent=1), language="json")
     if st.button(t("qa.approve"), key="qa_approve"):
         try:
-            st.session_state.qa_result = run(planned.plan, schema, df, lang, detect)
+            st.session_state.qa_result = run(planned.plan, schema, df, lang, detect,
+                                             guard=session_guard(st.session_state, df))
         except Exception as exc:
             st.session_state.pop("qa_result", None)
             key, kw = error_key(exc)
