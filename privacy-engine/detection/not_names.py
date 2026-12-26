@@ -50,17 +50,41 @@ def _load(path) -> set:
 NOT_NAMES = _load(os.environ.get("GOVSHIELD_NOT_NAMES", _HERE / "not_names.txt"))
 
 
+# one letter glued to a word: "باسمي" (ب+اسمي), "ورقمي" (و+رقمي), "للعنوان"; the rest must still be 4+ letters
+_PREFIXES = ("\u0648\u0627\u0644", "\u0628\u0627\u0644", "\u0641\u0627\u0644", "\u0643\u0627\u0644", "\u0644\u0644",
+             "\u0648", "\u0641", "\u0628", "\u0644", "\u0643")
+
+
 def _variants(n: str):
     yield n
     if n.startswith("\u0627\u0644") and len(n) > 3:        # "ال" in front: المنصورة -> منصورة
         yield n[2:]
     if n.startswith("el ") or n.startswith("al "):
         yield n[3:]
+    for p in _PREFIXES:
+        if n.startswith(p) and len(n) - len(p) >= 4:
+            rest = n[len(p):]
+            yield rest
+            if p.endswith("\u0627\u0644"):                  # بالمنصورة -> المنصورة
+                yield "\u0627\u0644" + rest
+            if rest.startswith("\u0627\u0644") and len(rest) > 5:
+                yield rest[2:]
+            break
+
+
+def _one_word(n: str) -> bool:
+    return any(v in NOT_NAMES for v in _variants(n))
 
 
 def is_not_name(value: str) -> bool:
     n = _norm(value)
-    return bool(n) and any(v in NOT_NAMES for v in _variants(n))
+    if not n:
+        return False
+    if _one_word(n):
+        return True
+    words = n.split()
+    # a short phrase made only of such words ("رقمي القومي", "my phone number") is not a name either
+    return 1 < len(words) <= 4 and all(_one_word(w) for w in words)
 
 
 # a model also takes the field label itself ("العنوان:") for an address. Only that word is let go: a city or
