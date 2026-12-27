@@ -85,6 +85,10 @@ HIDDEN_LABEL = "[[HIDDEN]]"
 REREAD_UNREAD = os.environ.get("GOVSHIELD_OCR_REREAD_UNREAD", "1") != "0"
 REREAD_MAX_BOXES = int(os.environ.get("GOVSHIELD_OCR_REREAD_MAX_BOXES", "6"))      # more ink than this: no re-read
 REREAD_BUDGET = float(os.environ.get("GOVSHIELD_OCR_REREAD_BUDGET", "20"))         # seconds for all re-reads
+# Ink that no pass read is read once more as ONE line (psm 13: no page layout step, which some Tesseract
+# builds get wrong on a plain line). Confident words go through detection like any other text.
+RESCUE_READ = os.environ.get("GOVSHIELD_OCR_RESCUE", "1") != "0"
+RESCUE_MIN_COVER = 0.6          # the words read must span this much of the box
 SPARSE_MAX_SIDE = int(os.environ.get("GOVSHIELD_OCR_SPARSE_MAX_SIDE", "2400"))     # longest side of the sparse read
 PASSES = ("gray_psm3", "binary_psm6")
 # an extra, sparse-text read (names and fields scattered over a card or a form, on a busy background).
@@ -261,6 +265,13 @@ class Entity:
     words: list
 
 
+def _lone_plain_word(value):
+    """One known harmless word (a job title, a field label...) with no digits: not an address by itself.
+    A real address has a street or a number, so it is more than one word or has digits."""
+    v = _BIDI_MARKS.sub("", value).strip()
+    return bool(v) and len(v.split()) == 1 and not any(c.isdigit() for c in v) and is_not_name(v)
+
+
 def _analyze(lines):
     """-> (entities, low_conf_words, types Counter, mean confidence, word count)."""
     text = _build_text(lines)
@@ -276,6 +287,8 @@ def _analyze(lines):
     entities, types, flagged = [], Counter(), set()
     for d in dets:
         if d.type == "PERSON" and is_not_name(d.value):      # a job title, a city or a field label is not a name
+            continue
+        if d.type == "ADDRESS" and _lone_plain_word(d.value):  # a model reads a bare job title as an address
             continue
         types[d.type] += 1
         idx = [i for i, w in enumerate(words) if w.start < d.end and w.end > d.start]
@@ -742,6 +755,65 @@ def _reread_unread(img, found):
     return keep
 
 
+def _rescue_read(img, found):
+    """-> (lines of words read from unread-ink boxes, boxes still unread).
+    A box counts as read only when the line read covers most of it and at least one word is confident;
+    low-confidence words of such a line are still covered one by one by the normal low-confidence rule."""
+    if not RESCUE_READ or not found or len(found) > REREAD_MAX_BOXES:
+        return [], found
+    pt = _configure()
+    deadline = time.monotonic() + REREAD_BUDGET
+    lines, keep = [], []
+    for box in found:
+        l, t, w, h = box
+        if time.monotonic() > deadline:
+            keep.append(box)
+            continue
+        pad = max(6, h // 3)
+        cb = (max(0, l - pad), max(0, t - pad), min(img.width, l + w + pad), min(img.height, t + h + pad))
+        base = ImageOps.grayscale(img.crop(cb))
+        scale = 2.0 if base.height <= 100 else 1.0
+        crop = base.resize((max(1, int(base.width * scale)), max(1, int(base.height * scale))), Image.LANCZOS)
+        crop = ImageOps.expand(crop, border=30, fill=255)
+        try:
+            data = pt.image_to_data(crop, lang=LANGS, config="--psm 13", output_type=pt.Output.DICT,
+                                    timeout=TIMEOUT)
+        except Exception:
+            keep.append(box)
+            continue
+        words = []
+        for i, txt in enumerate(data["text"]):
+            txt = (txt or "").strip()
+            try:
+                conf = float(data["conf"][i])
+            except (TypeError, ValueError):
+                continue
+            if not txt or conf < 0:
+                continue
+            wl = cb[0] + (data["left"][i] - 30) / scale
+            wt = cb[1] + (data["top"][i] - 30) / scale
+            ww, wh = data["width"][i] / scale, data["height"][i] / scale
+            cx, cy = wl + ww / 2.0, wt + wh / 2.0
+            if not (l - 4 <= cx <= l + w + 4 and t - 4 <= cy <= t + h + 4):
+                continue                              # padding picked up a neighbour: not this box
+            x0_ = max(l, int(wl))                       # a one-line read gives the height of the whole crop: the ink box says
+            x1_ = min(l + w, int(wl + ww))             # where the line really is, so only the left/right extent is taken
+            words.append(Word(txt, x0_, t, max(1, x1_ - x0_), h, conf))
+        covered = sum(x.width for x in words)
+        sure = [x for x in words if x.conf >= MIN_WORD_CONF]
+        # same rule as the harmless re-read: what stays visible must be known harmless words, read with
+        # confidence (numbers, emails, unknown words keep the box covered); shaky words are covered one by one
+        if (words and covered >= RESCUE_MIN_COVER * w and sure
+                and all(is_not_name(_BIDI_MARKS.sub("", x.text).strip(".,:;!?؟،:")) for x in sure)):
+            line_id = hash(("rescue", l, t)) & 0xFFFFFFF
+            for x in words:
+                x.line = line_id
+            lines.append(words)
+        else:
+            keep.append(box)
+    return lines, keep
+
+
 def _confirmed_low(passes):
     """Low-confidence words per pass, minus the ones another pass read confidently (>= MIN_WORD_CONF)
     at the same place: that ink WAS read. Entities are painted separately, so nothing sensitive is
@@ -804,6 +876,14 @@ def _protect_image_core(img, mode="redact", vault=None, review=None, max_unread=
     if found is None:
         raise OcrBlocked("too much unreadable content (cannot verify)")
     found = _reread_unread(img, found)
+    rescued, found = _rescue_read(img, found)
+    if rescued:                                  # read as a line: detected and tokenised like the rest of the page
+        ents_r, low_r, t_r, _c, _n = _analyze(rescued)
+        l0, e0, lo0 = passes[0]
+        passes[0] = (l0 + rescued, e0 + ents_r, lo0 + low_r)
+        for k_, v_ in t_r.items():
+            types[k_] += v_
+        types["RESCUED_READ"] += len(rescued)
     if found and ocr_ink.MODE == "block":
         raise OcrBlocked("text-like content the OCR could not read")
     unread = [Word("", l, t, w, h, 0.0) for l, t, w, h in found]
