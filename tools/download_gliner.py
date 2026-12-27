@@ -9,8 +9,8 @@ sys.path.insert(0, os.path.join(BASE, "privacy-engine", "detection"))
 from huggingface_hub import constants, snapshot_download  # noqa: E402
 from ner import pinned_revision  # noqa: E402
 
-GLINER, ENCODER = "urchade/gliner_multi_pii-v1", "microsoft/mdeberta-v3-base"
-snapshot_download(GLINER, revision=pinned_revision(GLINER), allow_patterns=["*.json", "*.txt", "*.bin", "*.model"])
+GLINER, ENCODER = "GannaEslam38/govshield-gliner-pii", "microsoft/mdeberta-v3-base"
+snapshot_download(GLINER, revision=pinned_revision(GLINER))   # the whole repo (4 small files + the weights): a partial snapshot is refused as incomplete
 rev = pinned_revision(ENCODER)
 snapshot_download(ENCODER, revision=rev, allow_patterns=["*.json", "*.txt", "*.model"])
 # الفحص offline بيقرا refs/main، والتنزيل بـ SHA مبيكتبوش

@@ -127,7 +127,7 @@ def main():
     token = local_token(Path(os.environ['LOCALAPPDATA']) / 'GovShield')
     for key in ('GOVSHIELD_NER_MODEL', 'GOVSHIELD_NER_MODEL_EN'):
         os.environ.pop(key, None)
-    os.environ['GOVSHIELD_GLINER_MODEL'] = 'urchade/gliner_multi_pii-v1'   # the bundled, pinned model
+    os.environ['GOVSHIELD_GLINER_MODEL'] = 'GannaEslam38/govshield-gliner-pii'   # the bundled, pinned model
     os.environ.update(GOVSHIELD_TOKEN=token, HF_HUB_CACHE=str(cache), HF_HUB_OFFLINE='1',
                       TRANSFORMERS_OFFLINE='1', GOVSHIELD_OFFLINE='1',
                       HF_HUB_DISABLE_IMPLICIT_TOKEN='1',
@@ -149,7 +149,7 @@ def main():
     from ner import _get_pipe, load_lock
     from pipeline import close_session, protect
     print('Loading the bundled name models offline...', flush=True)
-    gliner_models = {'urchade/gliner_multi_pii-v1', 'microsoft/mdeberta-v3-base'}
+    gliner_models = {'GannaEslam38/govshield-gliner-pii', 'microsoft/mdeberta-v3-base'}
     for name in load_lock():
         if name in gliner_models:
             continue                  # GLiNER loads itself on the warm-up request below

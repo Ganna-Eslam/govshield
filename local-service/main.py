@@ -19,7 +19,7 @@ for _p in (HERE, os.path.join(BASE, "privacy-engine")):
 # Real NER model is ON by default for the service (GLiNER, picked by eval/ner_bakeoff).
 # Offline + pinned; if the model or the gliner package is missing the request is BLOCKED (fail closed).
 # To turn it off on purpose: set GOVSHIELD_GLINER_MODEL=none before starting the service.
-os.environ.setdefault("GOVSHIELD_GLINER_MODEL", "urchade/gliner_multi_pii-v1")
+os.environ.setdefault("GOVSHIELD_GLINER_MODEL", "GannaEslam38/govshield-gliner-pii")
 import pipeline  # noqa: E402
 # Uploaded files: same engines, routing lives in file_protect.py
 from file_protect import Blocked, protect_file_bytes  # noqa: E402
