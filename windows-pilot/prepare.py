@@ -18,7 +18,7 @@ MODELS = (
 # The two GLiNER models are copied as whole snapshots from this computer's Hugging Face cache (the
 # same cache the service uses when you run it from the repository), at exactly the pinned commits.
 GLINER_MODELS = {
-    'urchade/gliner_multi_pii-v1': '1fcf13e85f4eef5394e1fcd406cf2ca9ea82351d',
+    'GannaEslam38/govshield-gliner-pii': '6c04d0f0e28bbe010042341eacb7025855d73961',
     'microsoft/mdeberta-v3-base': 'a0484667b22365f84929a935b5e50a51f71f159d',
 }
 COMMON = ('config.json', 'vocab.txt', 'tokenizer_config.json', 'special_tokens_map.json', 'README.md')
@@ -110,7 +110,7 @@ def stage_gliner(build):
         for p in files:
             manifest[p.relative_to(cache).as_posix()] = digest(p)
         print(f'ok  {repo} @ {revision} ({len(files)} files)', flush=True)
-    if not (cache / 'models--urchade--gliner_multi_pii-v1/snapshots' / GLINER_MODELS['urchade/gliner_multi_pii-v1'] / 'gliner_config.json').is_file():
+    if not (cache / 'models--GannaEslam38--govshield-gliner-pii/snapshots' / GLINER_MODELS['GannaEslam38/govshield-gliner-pii'] / 'gliner_config.json').is_file():
         raise SystemExit('gliner_config.json is missing from the GLiNER snapshot.')
     (build / 'gliner-files.json').write_text(json.dumps(manifest, indent=2), encoding='utf-8')
 
