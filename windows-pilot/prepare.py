@@ -125,8 +125,13 @@ def stage_app(destination):
     if app.exists():
         raise SystemExit('An app folder already exists in the output. Build or stage in a fresh folder.')
     (app / 'local-service').mkdir(parents=True)
-    for name in ('main.py', 'file_protect.py'):
+    for name in ('main.py', 'file_protect.py', 'data_qa.py'):
         shutil.copyfile(ROOT / 'local-service' / name, app / 'local-service' / name)
+    # table agent (Phase 2): the data engine and Hend's engine-data, read from the app folder like the rest
+    for folder in ('govshield_data', 'engine-data', 'core', 'guards'):
+        shutil.copytree(ROOT / folder, app / folder,
+                        ignore=lambda _, names: [n for n in names if n.startswith('.') or n == '__pycache__'
+                                                 or Path(n).suffix not in ('', '.py', '.json', '.txt')])
     shutil.copytree(ROOT / 'privacy-engine', app / 'privacy-engine',
                     ignore=lambda _, names: [name for name in names if name.startswith('.')
                                              or name == '__pycache__'

@@ -1,0 +1,221 @@
+"""Questions on a table for the extension (Phase 2 agent): file + question -> protected answer.
+
+One call does what the Streamlit tab does in four steps (table_qa.py):
+  load -> secrets check -> column kinds -> question gate -> LLM plan -> plan validation
+  -> differencing guard -> local run -> output guard.
+
+What leaves the machine (only to the LLM): column aliases, kinds, safe labels and the question after
+detect(). Rows never leave. The answer returned here is already through the output guard.
+
+The LLM key is read from the environment (GOVSHIELD_LLM_API_KEY, GOVSHIELD_LLM_MODEL) or from
+llm.env in the GovShield data folder (%LOCALAPPDATA%\\GovShield). It is never logged or returned.
+"""
+from __future__ import annotations
+
+import hashlib
+import os
+import sys
+import threading
+from collections import OrderedDict
+from pathlib import Path
+
+BASE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+for _p in (BASE, os.path.join(BASE, "engine-data")):
+    if _p not in sys.path:
+        sys.path.insert(0, _p)
+
+DEFAULT_MODEL = "claude-sonnet-5-5"
+MAX_GUARDS = 50
+_GUARDS: "OrderedDict[str, object]" = OrderedDict()
+_LOCK = threading.Lock()
+
+
+# ------------------------------------------------------------------ LLM settings
+
+def _data_dir() -> Path:
+    return Path(os.environ.get("LOCALAPPDATA") or Path.home()) / "GovShield"
+
+
+def _read_env_file(path: Path) -> dict:
+    out = {}
+    try:
+        for line in path.read_text(encoding="utf-8-sig").splitlines():
+            line = line.strip()
+            if line and not line.startswith("#") and "=" in line:
+                k, v = line.split("=", 1)
+                out[k.strip()] = v.strip().strip('"').strip("'")
+    except OSError:
+        pass
+    return out
+
+
+def llm_settings(data_dir: Path | None = None) -> tuple[str, str]:
+    """-> (api_key, model). Empty key means the agent is not set up."""
+    f = _read_env_file((data_dir or _data_dir()) / "llm.env")
+    key = os.environ.get("GOVSHIELD_LLM_API_KEY") or f.get("GOVSHIELD_LLM_API_KEY", "")
+    model = os.environ.get("GOVSHIELD_LLM_MODEL") or f.get("GOVSHIELD_LLM_MODEL", "") or DEFAULT_MODEL
+    return key, model
+
+
+def save_llm_key(api_key: str, model: str = "", data_dir: Path | None = None) -> None:
+    """Keep the key for this computer (llm.env in the GovShield data folder) and use it right away.
+    Raises ValueError("BAD_KEY_SHAPE") for anything that does not look like an API key."""
+    import re
+    key, model = (api_key or "").strip(), (model or "").strip()
+    if not re.fullmatch(r"[A-Za-z0-9_\-]{20,300}", key) or (model and not re.fullmatch(r"[A-Za-z0-9._\-]{3,80}", model)):
+        raise ValueError("BAD_KEY_SHAPE")
+    folder = data_dir or _data_dir()
+    folder.mkdir(parents=True, exist_ok=True)
+    lines = [f"GOVSHIELD_LLM_API_KEY={key}"] + ([f"GOVSHIELD_LLM_MODEL={model}"] if model else [])
+    (folder / "llm.env").write_text("\n".join(lines) + "\n", encoding="utf-8")
+    os.environ["GOVSHIELD_LLM_API_KEY"] = key
+    if model:
+        os.environ["GOVSHIELD_LLM_MODEL"] = model
+
+
+def llm_configured() -> bool:
+    return bool(llm_settings()[0])
+
+
+def make_provider():
+    from govshield_data import AnthropicProvider
+    key, model = llm_settings()
+    return AnthropicProvider(api_key=key, model=model)      # raises LLMConfigError("NO_API_KEY") without a key
+
+
+# ------------------------------------------------------------------ errors (codes and short texts only)
+
+_MESSAGES = {
+    "NO_API_KEY": ("مفتاح الذكاء الاصطناعي غير مضبوط على هذا الجهاز.", "The AI key is not set up on this computer."),
+    "SECRET_IN_FILE": ("الملف فيه سر (كلمة مرور أو مفتاح)، تم منعه بالكامل.", "The file contains a secret (password or key) and was blocked."),
+    "TABLE": ("تعذّر قراءة الجدول.", "The table could not be read."),
+    "QUESTION_BLOCKED": ("السؤال فيه بيانات لا يمكن إرسالها.", "The question contains data that cannot be sent."),
+    "DECLINED": ("لا يمكن الإجابة على هذا السؤال بالعمليات المتاحة.", "This question cannot be answered with the available operations."),
+    "PLAN_REJECTED": ("الخطة المقترحة غير مسموحة وتم رفضها.", "The proposed plan is not allowed and was rejected."),
+    "DIFFERENCING": ("تم منع السؤال لأنه مع أسئلة سابقة قد يكشف مجموعة صغيرة.", "Blocked: together with earlier questions it could reveal a small group."),
+    "TOO_MANY_QUERIES": ("وصلت للحد الأقصى من الأسئلة في هذه الجلسة.", "You reached the question limit for this session."),
+    "LLM": ("تعذّر الاتصال بخدمة الذكاء الاصطناعي.", "The AI service could not be reached."),
+    "ERROR": ("حدث خطأ، تم إيقاف العملية.", "An error occurred; the request was stopped."),
+}
+
+
+def _error(code: str, lang: str, detail: str = "") -> dict:
+    ar, en = _MESSAGES.get(code, _MESSAGES["ERROR"])
+    out = {"status": "error", "code": code, "message": ar if lang == "ar" else en}
+    if detail:
+        out["detail"] = detail          # a code or a type name, never a value
+    return out
+
+
+def _classify_error(exc: Exception, lang: str) -> dict:
+    from govshield_data import (LLMConfigError, LLMError, PlanDeclined, PlanRejected, QuestionBlocked)
+    from govshield_data.table_load import TableLoadError
+    from classifier_adapter import SecretInTable
+    from differencing import DifferencingBlocked
+    if isinstance(exc, SecretInTable):
+        return _error("SECRET_IN_FILE", lang)
+    if isinstance(exc, DifferencingBlocked):
+        return _error("TOO_MANY_QUERIES" if exc.code == "TOO_MANY_QUERIES" else "DIFFERENCING", lang)
+    if isinstance(exc, QuestionBlocked):
+        return _error("QUESTION_BLOCKED", lang, exc.code)
+    if isinstance(exc, PlanDeclined):
+        return _error("DECLINED", lang)
+    if isinstance(exc, PlanRejected):
+        codes = ", ".join(sorted({i.code for i in getattr(exc, "issues", [])})) or "INVALID_PLAN"
+        return _error("PLAN_REJECTED", lang, codes)
+    if isinstance(exc, LLMConfigError):
+        return _error("NO_API_KEY", lang)
+    if isinstance(exc, LLMError):
+        return _error("LLM", lang, exc.code)
+    if isinstance(exc, TableLoadError):
+        return _error("TABLE", lang, str(exc))
+    return _error("ERROR", lang, type(exc).__name__)
+
+
+# ------------------------------------------------------------------ the call
+
+def _guard_for(df):
+    from differencing import DifferencingGuard
+    from govshield_data import OutputPolicy
+    digest = hashlib.sha256(df.to_csv(index=False).encode("utf-8")).hexdigest()
+    with _LOCK:
+        g = _GUARDS.get(digest)
+        if g is None:
+            g = DifferencingGuard(min_group=OutputPolicy().min_group_size)
+            _GUARDS[digest] = g
+            while len(_GUARDS) > MAX_GUARDS:
+                _GUARDS.popitem(last=False)
+        else:
+            _GUARDS.move_to_end(digest)
+        return g
+
+
+def reset_guards() -> None:
+    with _LOCK:
+        _GUARDS.clear()
+
+
+def _col(schema, alias: str) -> str:
+    spec = schema.get(alias)
+    return spec.real_name if spec else alias
+
+
+def describe_plan(plan, schema, lang: str) -> list[str]:
+    """The plan in words, with real column names. For the person's own screen only."""
+    ar = lang == "ar"
+    lines = []
+    for f in plan.filters:
+        op = getattr(f.op, "value", f.op)
+        val = f.value if f.value is not None else ", ".join(map(str, f.values or []))
+        lines.append(f"{'فلتر' if ar else 'Filter'}: {_col(schema, f.column)} {op} {val}".strip())
+    if plan.group_by:
+        lines.append(f"{'تجميع حسب' if ar else 'Group by'}: " + ", ".join(_col(schema, a) for a in plan.group_by))
+    for m in plan.metrics:
+        what = _col(schema, m.column) if m.column else ("الصفوف" if ar else "rows")
+        lines.append(f"{'حساب' if ar else 'Compute'}: {getattr(m.op, 'value', m.op)}({what}) → {m.name}")
+    for o in plan.order_by:
+        by = _col(schema, o.by) if schema.get(o.by) else o.by
+        lines.append(f"{'ترتيب' if ar else 'Order'}: {by} {getattr(o.direction, 'value', o.direction)}")
+    if plan.limit:
+        lines.append(f"{'حد أقصى' if ar else 'Limit'}: {plan.limit}")
+    return lines
+
+
+def ask_table(raw: bytes, filename: str, question: str, lang: str = "ar", *, sheet: int = 0,
+              provider=None, detect=None) -> dict:
+    """File bytes + question -> {"status": "ok", ...} or {"status": "error", "code": ...}. Never raises."""
+    lang = "ar" if lang == "ar" else "en"
+    try:
+        from govshield_data import OutputPolicy, TableSchema, request_plan, run_protected
+        from govshield_data.table_load import table_load_bytes
+        from classifier_adapter import check_table, hend_classify, unsure_columns
+        from value_aliases import alias_values
+        if detect is None:
+            from _detect import safe_detect as detect
+        if provider is None:
+            provider = make_provider()                      # no key: closed-fail before anything else
+        table = table_load_bytes(filename or "table.csv", raw, sheet_index=sheet)
+        df = table.df
+        check_table(df)                                     # a secret anywhere = the whole file is refused
+        kinds = [hend_classify(c, df[c].tolist()).value for c in df.columns]
+        unsure = unsure_columns(df)
+        schema = TableSchema.from_columns(list(zip(df.columns, kinds))).with_safe_labels(detect)
+        planned = request_plan(question, schema, provider, detect, n_rows=len(df),
+                               mask=lambda text: alias_values(text, df, schema))
+        _guard_for(df).check_and_record(planned.plan, schema, df)
+        policy = OutputPolicy(lang=lang, label_is_sensitive=lambda s: bool(detect(s)))
+        protected = run_protected(planned.plan, schema, df, policy)
+        data = protected.to_jsonable()
+        columns = [_col(schema, c["name"]) if c["role"] == "group" else c["name"] for c in data["columns"]]
+        return {
+            "status": "ok",
+            "columns": columns,
+            "rows": data["rows"],
+            "notices": [n["text"] for n in data["notices"]],
+            "plan": describe_plan(planned.plan, schema, lang),
+            "question_sent": planned.gated.text,
+            "unsure_columns": [str(c) for c in unsure],
+            "table": {"rows": int(table.n_rows), "columns": int(table.n_cols)},
+        }
+    except Exception as exc:                                # Fail-closed: only a code leaves, never a value
+        return _classify_error(exc, lang)

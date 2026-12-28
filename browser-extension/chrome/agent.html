@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>مساعد الجداول - GovShield</title>
+<style>
+  * { box-sizing:border-box; }
+  body { margin:0; padding:24px 16px; color:#13233a; background:#f3f6fb; font:16px/1.7 system-ui,sans-serif; }
+  main { max-width:860px; margin:12px auto; padding:26px; background:white; border:1px solid #c9d4e2; border-radius:14px; }
+  h1 { margin:0 0 4px; font-size:1.6rem; }
+  h2 { font-size:1.1rem; margin:22px 0 6px; }
+  p { margin:0 0 14px; }
+  label { display:block; font-weight:650; margin:12px 0 6px; }
+  input, textarea, select { padding:10px; font:inherit; display:block; width:100%; border:1px solid #72859d; border-radius:6px; }
+  button { margin-top:14px; padding:8px 18px; color:white; background:#16488d; border:0; border-radius:6px; font:inherit; cursor:pointer; }
+  button:disabled { opacity:.55; cursor:default; }
+  .note { color:#4a5c75; font-size:.92rem; }
+  .box { padding:12px 14px; border-radius:8px; margin:12px 0; }
+  .warn { background:#fff6e0; border:1px solid #e3c36a; }
+  .err { background:#fdeaea; border:1px solid #d98a8a; }
+  .ok { background:#e8f5ec; border:1px solid #8cc79b; }
+  table { border-collapse:collapse; width:100%; margin:8px 0; }
+  th, td { border:1px solid #c9d4e2; padding:6px 10px; text-align:start; }
+  th { background:#eef3fa; }
+  [hidden] { display:none !important; }
+</style>
+<main>
+  <h1>مساعد الجداول</h1>
+  <p class="note">اسأل عن جدول (CSV أو Excel). الصفوف والقيم بتفضل على جهازك، والنموذج الخارجي بيشوف أسماء أعمدة مجهّلة ونوع كل عمود وسؤالك بعد إخفاء البيانات الحساسة بس. النتيجة بتتحسب على جهازك وبتعدّي على حماية الخصوصية (مجموعات صغيرة بتتخفى). جرّب ببيانات تجريبية بس.</p>
+
+  <section id="setup" class="box warn" hidden>
+    <strong>لازم تضبط مفتاح الذكاء الاصطناعي مرة واحدة على الجهاز ده.</strong>
+    <label for="key">مفتاح <bdi>Anthropic API</bdi></label>
+    <input type="password" id="key" dir="ltr" autocomplete="off" spellcheck="false" maxlength="300">
+    <button id="savekey" type="button">احفظ المفتاح</button>
+    <p class="note" id="keystatus" role="status"></p>
+  </section>
+
+  <section id="ask">
+    <label for="file">الجدول <bdi>(CSV / XLSX)</bdi></label>
+    <input type="file" id="file" accept=".csv,.xlsx,.txt">
+    <label for="question">سؤالك</label>
+    <textarea id="question" rows="3" maxlength="1000" placeholder="مثال: متوسط الراتب لكل قسم"></textarea>
+    <label for="lang">لغة الإجابة</label>
+    <select id="lang"><option value="ar">العربية</option><option value="en">English</option></select>
+    <button id="go" type="button">اسأل</button>
+  </section>
+
+  <p id="status" role="status" aria-live="polite"></p>
+  <section id="out" hidden>
+    <h2>الخطة اللي اتنفّذت</h2>
+    <ul id="plan"></ul>
+    <h2>النتيجة</h2>
+    <div id="notices"></div>
+    <div id="result"></div>
+  </section>
+</main>
+<script src="agent.js"></script>
+</html>

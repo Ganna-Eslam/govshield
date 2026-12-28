@@ -1,0 +1,138 @@
+"""The extension's table agent: file + question -> protected answer (local-service/data_qa.py).
+
+The LLM is a MockLLM: the tests check what it is sent, what comes back, and that every failure is
+a code and never a value."""
+import os
+import sys
+from types import SimpleNamespace as S
+
+import pytest
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+for sub in ("local-service", "engine-data", "privacy-engine"):
+    sys.path.insert(0, os.path.join(ROOT, sub))
+
+pytest.importorskip("pandas")
+import data_qa  # noqa: E402
+from govshield_data import LLMError, MockLLM  # noqa: E402
+
+PHONE = "01012345678"
+
+
+def fake_detect(text):
+    out = []
+    i = text.find(PHONE)
+    while i >= 0:
+        out.append(S(type="PHONE", start=i, end=i + len(PHONE), value=PHONE))
+        i = text.find(PHONE, i + 1)
+    return out
+
+
+def _csv(rows=24):
+    lines = ["department,salary,city"]
+    for i in range(rows):
+        lines.append(f"{'IT' if i % 2 else 'HR'},{7345 + i * 13},{'Cairo' if i % 3 else 'Giza'}")
+    return "\n".join(lines).encode("utf-8")
+
+
+PLAN = {"version": 1, "group_by": ["col_1"], "metrics": [{"op": "avg", "column": "col_2", "as": "avg_salary"}]}
+
+
+@pytest.fixture(autouse=True)
+def _fresh():
+    data_qa.reset_guards()
+
+
+def test_answer_is_computed_locally_and_llm_sees_no_values():
+    llm = MockLLM([PLAN])
+    out = data_qa.ask_table(_csv(), "t.csv", "average salary per department", "en", provider=llm, detect=fake_detect)
+    assert out["status"] == "ok", out
+    assert out["columns"][0] == "department" and "avg_salary" in out["columns"]
+    assert len(out["rows"]) == 2
+    sent = llm.everything_sent
+    assert "7345" not in sent and "Cairo" not in sent and "Giza" not in sent
+
+
+def test_question_with_a_phone_is_masked_before_the_llm():
+    llm = MockLLM([PLAN])
+    out = data_qa.ask_table(_csv(), "t.csv", f"average salary, call {PHONE}", "en", provider=llm, detect=fake_detect)
+    assert out["status"] == "ok", out
+    assert PHONE not in llm.everything_sent
+    assert PHONE not in out["question_sent"]
+
+
+def test_no_key_means_no_call(monkeypatch, tmp_path):
+    monkeypatch.delenv("GOVSHIELD_LLM_API_KEY", raising=False)
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
+    out = data_qa.ask_table(_csv(), "t.csv", "average salary", "en", detect=fake_detect)
+    assert out == {"status": "error", "code": "NO_API_KEY",
+                   "message": "The AI key is not set up on this computer."}
+
+
+def test_key_comes_from_llm_env_file_and_is_never_returned(monkeypatch, tmp_path):
+    monkeypatch.delenv("GOVSHIELD_LLM_API_KEY", raising=False)
+    monkeypatch.delenv("GOVSHIELD_LLM_MODEL", raising=False)
+    (tmp_path / "GovShield").mkdir()
+    (tmp_path / "GovShield" / "llm.env").write_text("GOVSHIELD_LLM_API_KEY=sk-test-123\n", encoding="utf-8")
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
+    key, model = data_qa.llm_settings()
+    assert key == "sk-test-123" and model == data_qa.DEFAULT_MODEL
+    assert "sk-test-123" not in repr(data_qa.make_provider())
+
+
+def test_file_with_a_secret_is_refused_before_the_llm(monkeypatch):
+    import secrets_check
+    monkeypatch.setattr(secrets_check, "safe_detect",
+                        lambda s: [S(type="SECRET")] if "sk-live-" in s else [])
+    raw = b"user,note\nann,sk-live-abcdef123456\nbob,fine\n"
+    llm = MockLLM([PLAN])
+    out = data_qa.ask_table(raw, "t.csv", "how many users", "en", provider=llm, detect=fake_detect)
+    assert out["status"] == "error" and out["code"] == "SECRET_IN_FILE"
+    assert llm.calls == []
+
+
+def test_llm_failure_is_a_code_only():
+    llm = MockLLM([LLMError("RATE_LIMITED")])
+    out = data_qa.ask_table(_csv(), "t.csv", "average salary", "en", provider=llm, detect=fake_detect)
+    assert out["status"] == "error" and out["code"] == "LLM" and out["detail"] == "RATE_LIMITED"
+
+
+def test_declined_question():
+    out = data_qa.ask_table(_csv(), "t.csv", "write me a poem", "en",
+                            provider=MockLLM([{"cannot_answer": True}]), detect=fake_detect)
+    assert out["code"] == "DECLINED"
+
+
+def test_bad_plan_from_the_llm_is_rejected():
+    bad = {"version": 1, "group_by": ["col_9"], "metrics": [{"op": "avg", "column": "col_2", "as": "x"}]}
+    out = data_qa.ask_table(_csv(), "t.csv", "average salary", "en", provider=MockLLM([bad]), detect=fake_detect)
+    assert out["code"] == "PLAN_REJECTED"
+
+
+def test_small_groups_are_hidden_by_the_output_guard():
+    raw = _csv(24) + b"\nRARE,5000,Cairo\n"
+    out = data_qa.ask_table(raw, "t.csv", "average salary per department", "en",
+                            provider=MockLLM([PLAN]), detect=fake_detect)
+    assert out["status"] == "ok"
+    assert all(r[0] != "RARE" for r in out["rows"])
+    assert out["notices"], "the person is told that a group was hidden"
+
+
+def test_garbage_file_is_an_error_not_a_crash():
+    out = data_qa.ask_table(b"\x00\x01\x02", "t.xlsx", "average salary", "en", provider=MockLLM([PLAN]), detect=fake_detect)
+    assert out["status"] == "error"
+
+
+def test_saved_key_is_used_and_bad_shapes_are_refused(monkeypatch, tmp_path):
+    monkeypatch.delenv("GOVSHIELD_LLM_API_KEY", raising=False)
+    monkeypatch.delenv("GOVSHIELD_LLM_MODEL", raising=False)
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
+    for bad in ("short", "has space in it 1234567890", "x" * 301, "key;rm -rf 12345678901234"):
+        with pytest.raises(ValueError):
+            data_qa.save_llm_key(bad)
+    good = "sk-ant-api03-" + "a" * 30
+    data_qa.save_llm_key(good, "claude-sonnet-5-5")
+    assert data_qa.llm_settings() == (good, "claude-sonnet-5-5")
+    assert (tmp_path / "GovShield" / "llm.env").read_text(encoding="utf-8").count("\n") == 2
+    monkeypatch.delenv("GOVSHIELD_LLM_API_KEY", raising=False)     # a new process reads the file
+    assert data_qa.llm_settings()[0] == good
