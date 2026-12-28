@@ -475,6 +475,8 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   let job;
   if (msg.type === "govshield.dataStatus") {
     job = dataCall("status", { method: "GET" });
+  } else if (msg.type === "govshield.dataAudit") {
+    job = dataCall("last-request", { method: "GET" });
   } else if (msg.type === "govshield.dataKey" && typeof msg.apiKey === "string") {
     job = dataCall("llm-key", {
       method: "POST", headers: { "content-type": "application/json" },
@@ -490,6 +492,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     form.append("file", new Blob([b64ToBytes(msg.b64)]), typeof msg.name === "string" ? msg.name : "table.csv");
     form.append("question", msg.question);
     form.append("lang", msg.lang === "en" ? "en" : "ar");
+    form.append("min_group", String(Math.max(2, Math.min(50, parseInt(msg.minGroup, 10) || 5))));
     form.append("sheet", String(Number.isInteger(msg.sheet) && msg.sheet >= 0 ? msg.sheet : 0));
     job = dataCall("ask", { method: "POST", body: form });
   } else {

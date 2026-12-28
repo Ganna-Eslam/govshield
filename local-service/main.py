@@ -261,6 +261,18 @@ def data_status(x_govshield_token: str | None = Header(default=None)):
             "provider": data_qa.llm_provider() if data_qa.llm_configured() else ""}
 
 
+@app.get("/api/v1/data/last-request")
+def data_last_request(x_govshield_token: str | None = Header(default=None)):
+    """The exact text the table agent last sent to the external model (kept on this computer only)."""
+    check_token(x_govshield_token)
+    try:
+        import data_qa
+    except Exception:
+        return {"found": False}
+    doc = data_qa.last_request()
+    return {"found": True, **doc} if doc else {"found": False}
+
+
 class LlmKeyRequest(BaseModel):
     api_key: str = Field(min_length=20, max_length=300)
     model: str = Field(default="", max_length=80)
@@ -287,6 +299,7 @@ async def data_ask(
     question: str = Form(..., min_length=1, max_length=1000),
     lang: str = Form("ar"),
     sheet: int = Form(0, ge=0, le=50),
+    min_group: int = Form(5, ge=2, le=50),
     x_govshield_token: str | None = Header(default=None),
 ):
     """A question about one table (CSV/XLSX). The rows stay on this computer; an external LLM only
@@ -300,7 +313,7 @@ async def data_ask(
         return {"status": "error", "code": "ENGINE_MISSING", "message": "The table engine is not installed.",
                 "detail": type(exc).__name__}
     return await run_in_threadpool(data_qa.ask_table, raw, file.filename or "table.csv", question, lang,
-                                   sheet=sheet)
+                                   sheet=sheet, min_group=min_group)
 
 
 @app.post("/api/v1/restore/response")

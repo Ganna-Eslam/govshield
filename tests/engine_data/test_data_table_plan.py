@@ -116,3 +116,42 @@ def test_old_aggregate_plans_unchanged(tbl):
     plan = parse_and_validate({"version": 1, "metrics": [{"op": "sum", "column": "col_3", "as": "t"}]}, schema, n_rows=4)
     assert plan.kind == "aggregate"
     assert execute_plan(plan, schema, df).rows == [(Decimal("7000"),)]
+
+
+# ------------------------------------------------------------------ kind "dashboard"
+def D(panels, **kw):
+    return {"version": 1, "kind": "dashboard", "panels": panels, **kw}
+
+
+KPI = {"chart": "kpi", "metrics": [{"op": "avg", "column": "col_3", "as": "avg_salary"}]}
+BAR = {"chart": "bar", "group_by": ["col_2"], "metrics": [{"op": "sum", "column": "col_3", "as": "total"}]}
+
+
+def test_dashboard_plan_parses_and_every_panel_is_a_normal_aggregate(tbl):
+    schema, df = tbl
+    plan = parse_and_validate(D([KPI, BAR], filters=[{"column": "col_2", "op": "ne", "value": "x"}]), schema, n_rows=4)
+    assert plan.kind == "dashboard" and len(plan.panels) == 2
+    sub = plan.panel_plan(1)
+    assert sub.kind == "aggregate" and sub.group_by == ["col_2"] and len(sub.filters) == 1
+    assert execute_plan(sub, schema, df).rows  # runs through the normal engine
+
+
+def test_dashboard_rejections(tbl):
+    schema, _ = tbl
+    assert "EMPTY_PLAN" in codes(D([]), schema)
+    assert "SCHEMA_ERROR" in codes(D([{"chart": "bar", "metrics": KPI["metrics"]}]), schema)             # bar needs a group
+    assert "SCHEMA_ERROR" in codes(D([{"chart": "kpi", "group_by": ["col_2"], "metrics": KPI["metrics"]}]), schema)
+    assert "DISALLOWED_OPERATION" in codes(D([{"chart": "radar", "metrics": KPI["metrics"]}]), schema)
+    assert "SCHEMA_ERROR" in codes(D([KPI], metrics=[{"op": "count", "as": "n"}]), schema)                # top-level metrics
+    bad = {"chart": "bar", "group_by": ["col_3"], "metrics": [{"op": "sum", "column": "col_3", "as": "t"}]}
+    c = codes(D([KPI, bad]), schema)
+    assert "TYPE_MISMATCH" in c                                                                           # grouping by a currency
+    assert "LIMIT_EXCEEDED" in codes(D([KPI] * 7), schema)
+
+
+def test_dashboard_error_path_names_the_panel(tbl):
+    schema, _ = tbl
+    bad = {"chart": "bar", "group_by": ["col_9"], "metrics": KPI["metrics"]}
+    with pytest.raises(PlanRejected) as e:
+        parse_and_validate(D([KPI, bad]), schema)
+    assert any(i.path.startswith("panels[1]") for i in e.value.issues)

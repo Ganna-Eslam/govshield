@@ -30,6 +30,18 @@ def validate_plan(plan: ComputePlan, schema: TableSchema, *, n_rows: int | None 
     if n_rows is not None and n_rows > limits.max_table_rows:
         add("TABLE_TOO_LARGE")
 
+    if plan.kind == "dashboard":
+        if len(plan.panels) > limits.max_panels:
+            add("LIMIT_EXCEEDED", "panels")
+        for i in range(min(len(plan.panels), limits.max_panels)):
+            try:
+                validate_plan(plan.panel_plan(i), schema, n_rows=n_rows, limits=limits)
+            except PlanRejected as e:
+                issues.extend(Issue(x.code, f"panels[{i}]" + ("." + x.path if x.path else "")) for x in e.issues)
+        if issues:
+            raise PlanRejected(issues)
+        return
+
     # ---- complexity ----------------------------------------------------------------------
     if len(plan.filters) > limits.max_filters: add("LIMIT_EXCEEDED", "filters")
     if len(plan.metrics) > limits.max_metrics: add("LIMIT_EXCEEDED", "metrics")

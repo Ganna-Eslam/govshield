@@ -102,12 +102,51 @@ def llm_configured() -> bool:
     return bool(llm_settings()[0])
 
 
+class AuditedProvider:
+    """Wraps the real provider and keeps, on this computer only, EXACTLY the text handed to the LLM in its
+    last call (system prompt, user message, plan schema), in last_llm_request.json in the data folder.
+    This is the proof of what left the machine: open it and search it for any value. No key is in it."""
+
+    def __init__(self, inner, name: str, model: str, data_dir: Path | None = None):
+        self._inner, self._name, self._model, self._dir = inner, name, model, data_dir
+
+    def __repr__(self) -> str:
+        return f"AuditedProvider({self._name}, {self._model})"
+
+    def complete(self, system: str, user: str, schema: dict) -> dict:
+        import json
+        import time
+        try:
+            folder = self._dir or _data_dir()
+            folder.mkdir(parents=True, exist_ok=True)
+            doc = {"time": time.strftime("%Y-%m-%d %H:%M:%S"), "provider": self._name, "model": self._model,
+                   "system": system, "user": user, "plan_schema": schema}
+            tmp = folder / "last_llm_request.json.tmp"
+            tmp.write_text(json.dumps(doc, ensure_ascii=False, indent=2), encoding="utf-8")
+            tmp.replace(folder / "last_llm_request.json")
+        except OSError:
+            pass                                    # a failed note must not change what is sent
+        return self._inner.complete(system, user, schema)
+
+
+def last_request(data_dir: Path | None = None) -> dict | None:
+    """What the LLM was sent in the last call (for the "what did the model see" button), or None."""
+    import json
+    try:
+        doc = json.loads(((data_dir or _data_dir()) / "last_llm_request.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    if not isinstance(doc, dict):
+        return None
+    return {k: str(doc.get(k, "")) for k in ("time", "provider", "model", "system", "user")}
+
+
 def make_provider():
     from govshield_data import AnthropicProvider, OpenAICompatProvider
     key, model = llm_settings()
     if llm_provider() == "groq":
-        return OpenAICompatProvider(api_key=key, model=model, base_url=GROQ_BASE)
-    return AnthropicProvider(api_key=key, model=model)      # raises LLMConfigError("NO_API_KEY") without a key
+        return AuditedProvider(OpenAICompatProvider(api_key=key, model=model, base_url=GROQ_BASE), "groq", model)
+    return AuditedProvider(AnthropicProvider(api_key=key, model=model), "anthropic", model)   # raises LLMConfigError without a key
 
 
 # ------------------------------------------------------------------ errors (codes and short texts only)
@@ -161,14 +200,22 @@ def _classify_error(exc: Exception, lang: str) -> dict:
 
 # ------------------------------------------------------------------ the call
 
-def _guard_for(df):
+def _clamp_group(n) -> int:
+    """The smallest group the user allows to be shown: 5 by default, never below 2 (the engine floor)."""
+    try:
+        return max(2, min(50, int(n)))
+    except (TypeError, ValueError):
+        return 5
+
+
+def _guard_for(df, min_group: int = 5):
     from differencing import DifferencingGuard
     from govshield_data import OutputPolicy
-    digest = hashlib.sha256(df.to_csv(index=False).encode("utf-8")).hexdigest()
+    digest = hashlib.sha256(df.to_csv(index=False).encode("utf-8")).hexdigest() + ":%d" % min_group
     with _LOCK:
         g = _GUARDS.get(digest)
         if g is None:
-            g = DifferencingGuard(min_group=OutputPolicy().min_group_size)
+            g = DifferencingGuard(min_group=min_group)
             _GUARDS[digest] = g
             while len(_GUARDS) > MAX_GUARDS:
                 _GUARDS.popitem(last=False)
@@ -191,6 +238,8 @@ def describe_plan(plan, schema, lang: str) -> list[str]:
     """The plan in words, with real column names. For the person's own screen only."""
     ar = lang == "ar"
     lines = []
+    for i, p in enumerate(plan.panels):
+        lines.append(f"{'رسم' if ar else 'Chart'} {i + 1}: " + _panel_title(p, schema, ar) + f" [{p.chart}]")
     for f in plan.filters:
         op = getattr(f.op, "value", f.op)
         val = f.value if f.value is not None else ", ".join(map(str, f.values or []))
@@ -214,6 +263,50 @@ def describe_plan(plan, schema, lang: str) -> list[str]:
     if plan.limit:
         lines.append(f"{'حد أقصى' if ar else 'Limit'}: {plan.limit}")
     return lines
+
+
+def _panel_title(p, schema, ar: bool) -> str:
+    """Built locally from the plan (real column names, for the person's own screen), never from LLM text."""
+    m = p.metrics[0]
+    what = _col(schema, m.column) if m.column else ("الصفوف" if ar else "rows")
+    title = f"{getattr(m.op, 'value', m.op)}({what})"
+    if p.group_by:
+        title += f" {'حسب' if ar else 'by'} {_col(schema, p.group_by[0])}"
+    return title
+
+
+def _dashboard_answer(planned, schema, df, table, lang: str, detect, min_group: int = 5) -> dict:
+    """kind "dashboard": every panel is an ordinary aggregate, so each one is checked by the differencing
+    guard and cut by the output guard exactly like a single answer. A panel that is refused or hidden
+    shows its notice and nothing else; the other panels still draw."""
+    from govshield_data import OutputPolicy, run_protected
+    from differencing import DifferencingBlocked
+    ar = lang == "ar"
+    policy = OutputPolicy(min_group_size=min_group, lang=lang, label_is_sensitive=lambda s: bool(detect(s)))
+    guard = _guard_for(df, min_group)
+    panels = []
+    for i, p in enumerate(planned.plan.panels):
+        item = {"chart": p.chart, "title": _panel_title(p, schema, ar), "columns": [], "rows": [], "notices": []}
+        sub = planned.plan.panel_plan(i)
+        try:
+            guard.check_and_record(sub, schema, df)
+            data = run_protected(sub, schema, df, policy).to_jsonable()
+            item["columns"] = [_col(schema, c["name"]) if c["role"] == "group" else c["name"] for c in data["columns"]]
+            item["rows"] = data["rows"]
+            item["notices"] = [n["text"] for n in data["notices"]]
+        except DifferencingBlocked as e:
+            item["notices"] = [_MESSAGES["TOO_MANY_QUERIES" if e.code == "TOO_MANY_QUERIES" else "DIFFERENCING"][0 if ar else 1]]
+        panels.append(item)
+    return {
+        "status": "ok",
+        "kind": "dashboard",
+        "plan": describe_plan(planned.plan, schema, lang),
+        "panels": panels,
+        "notices": [],
+        "question_sent": planned.gated.text,
+        "unsure_columns": [],
+        "table": {"rows": int(table.n_rows), "columns": int(table.n_cols)},
+    }
 
 
 def _table_answer(planned, schema, df, table, filename: str, lang: str) -> dict:
@@ -252,9 +345,10 @@ def _table_answer(planned, schema, df, table, filename: str, lang: str) -> dict:
 
 
 def ask_table(raw: bytes, filename: str, question: str, lang: str = "ar", *, sheet: int = 0,
-              provider=None, detect=None) -> dict:
+              provider=None, detect=None, min_group: int = 5) -> dict:
     """File bytes + question -> {"status": "ok", ...} or {"status": "error", "code": ...}. Never raises."""
     lang = "ar" if lang == "ar" else "en"
+    min_group = _clamp_group(min_group)
     try:
         from govshield_data import OutputPolicy, TableSchema, request_plan, run_protected
         from govshield_data.table_load import table_load_bytes
@@ -274,8 +368,10 @@ def ask_table(raw: bytes, filename: str, question: str, lang: str = "ar", *, she
                                mask=lambda text: alias_values(text, df, schema))
         if planned.plan.kind == "table":
             return _table_answer(planned, schema, df, table, filename, lang)
-        _guard_for(df).check_and_record(planned.plan, schema, df)
-        policy = OutputPolicy(lang=lang, label_is_sensitive=lambda s: bool(detect(s)))
+        if planned.plan.kind == "dashboard":
+            return _dashboard_answer(planned, schema, df, table, lang, detect, min_group)
+        _guard_for(df, min_group).check_and_record(planned.plan, schema, df)
+        policy = OutputPolicy(min_group_size=min_group, lang=lang, label_is_sensitive=lambda s: bool(detect(s)))
         protected = run_protected(planned.plan, schema, df, policy)
         data = protected.to_jsonable()
         columns = [_col(schema, c["name"]) if c["role"] == "group" else c["name"] for c in data["columns"]]

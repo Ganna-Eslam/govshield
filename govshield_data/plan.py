@@ -90,15 +90,33 @@ class OrderBy(_Strict):
     direction: Literal["asc", "desc"] = "asc"
 
 
+class Panel(_Strict):
+    """One chart of a dashboard: ONE metric, optionally by ONE group. Its numbers go through the same
+    output protection as any other answer (small groups are hidden)."""
+    chart: Literal["bar", "line", "pie", "kpi"]
+    group_by: list[Alias] = Field(default_factory=list, max_length=1)
+    metrics: list[Metric] = Field(min_length=1, max_length=1)
+    order_by: list[OrderBy] = Field(default_factory=list, max_length=1)
+    limit: int | None = Field(default=None, ge=1, le=50)
+
+    @model_validator(mode="after")
+    def _chart_shape(self):
+        if (self.chart == "kpi") != (not self.group_by):
+            raise ValueError("kpi has no group_by; the other charts need one")
+        return self
+
+
 class ComputePlan(_Strict):
     """kind "aggregate" (default): filters + group_by + metrics -> a protected summary.
-    kind "table": filters + derive -> a copy of the table, rows kept, with new computed columns."""
+    kind "table": filters + derive -> a copy of the table, rows kept, with new computed columns.
+    kind "dashboard": filters + panels -> several protected charts from one question."""
     version: Literal[1]
-    kind: Literal["aggregate", "table"] = "aggregate"
+    kind: Literal["aggregate", "table", "dashboard"] = "aggregate"
     filters: list[Filter] = Field(default_factory=list, max_length=32)
     group_by: list[Alias] = Field(default_factory=list, max_length=8)
     metrics: list[Metric] = Field(default_factory=list, max_length=32)
     derive: list[Derive] = Field(default_factory=list, max_length=16)
+    panels: list[Panel] = Field(default_factory=list, max_length=12)
     order_by: list[OrderBy] = Field(default_factory=list, max_length=8)
     limit: int | None = Field(default=None, ge=1, le=100_000)
 
@@ -107,14 +125,25 @@ class ComputePlan(_Strict):
         if self.kind == "aggregate":
             if not self.metrics:
                 raise ValueError("EMPTY_PLAN")
-            if self.derive:
-                raise ValueError("derive needs kind table")
-        else:
+            if self.derive or self.panels:
+                raise ValueError("derive needs kind table, panels need kind dashboard")
+        elif self.kind == "table":
             if not self.derive:
                 raise ValueError("EMPTY_PLAN")
-            if self.metrics or self.group_by or self.order_by:
-                raise ValueError("a table plan has no metrics, group_by or order_by")
+            if self.metrics or self.group_by or self.order_by or self.panels:
+                raise ValueError("a table plan has no metrics, group_by, order_by or panels")
+        else:
+            if not self.panels:
+                raise ValueError("EMPTY_PLAN")
+            if self.metrics or self.group_by or self.order_by or self.derive or self.limit is not None:
+                raise ValueError("a dashboard plan has only filters and panels")
         return self
+
+    def panel_plan(self, i: int) -> "ComputePlan":
+        """Panel i as an ordinary aggregate plan (shared filters + the panel's own part)."""
+        p = self.panels[i]
+        return ComputePlan(version=1, filters=list(self.filters), group_by=list(p.group_by),
+                           metrics=list(p.metrics), order_by=list(p.order_by), limit=p.limit)
 
 
 def _reject_constant(name: str):

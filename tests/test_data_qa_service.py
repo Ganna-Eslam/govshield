@@ -147,7 +147,7 @@ def test_groq_key_is_recognised_and_the_provider_is_chosen(monkeypatch, tmp_path
     assert data_qa.llm_provider() == "groq"
     assert data_qa.llm_settings() == (key, data_qa.DEFAULT_MODELS["groq"])
     from govshield_data import OpenAICompatProvider
-    assert isinstance(data_qa.make_provider(), OpenAICompatProvider)
+    assert isinstance(data_qa.make_provider()._inner, OpenAICompatProvider)
     assert key not in repr(data_qa.make_provider())
     other = "sk-ant-api03-" + "b" * 30
     data_qa.save_llm_key(other, provider="anthropic")
@@ -181,3 +181,62 @@ def test_table_plan_on_a_non_numeric_column_is_rejected():
                     "derive": [{"name": "x", "op": "mul", "column": "col_1", "value": 2}]}] * 3)
     out = data_qa.ask_table(_csv(), "t.csv", "double the department", "en", provider=llm, detect=fake_detect)
     assert out["status"] == "error" and out["code"] == "PLAN_REJECTED" and "TYPE_MISMATCH" in out["detail"]
+
+
+DASH = {"version": 1, "kind": "dashboard", "panels": [
+    {"chart": "kpi", "metrics": [{"op": "avg", "column": "col_2", "as": "avg_salary"}]},
+    {"chart": "bar", "group_by": ["col_1"], "metrics": [{"op": "avg", "column": "col_2", "as": "avg_salary"}]},
+    {"chart": "pie", "group_by": ["col_3"], "metrics": [{"op": "count", "as": "n"}]}]}
+
+
+def test_dashboard_returns_protected_panels_and_llm_sees_no_values():
+    llm = MockLLM([DASH])
+    out = data_qa.ask_table(_csv(), "t.csv", "make me a dashboard", "en", provider=llm, detect=fake_detect)
+    assert out["status"] == "ok" and out["kind"] == "dashboard", out
+    assert [p["chart"] for p in out["panels"]] == ["kpi", "bar", "pie"]
+    assert all(p["rows"] for p in out["panels"]), out["panels"]
+    assert out["panels"][1]["columns"][0] == "department" and len(out["panels"][1]["rows"]) == 2
+    assert out["panels"][0]["title"] == "avg(salary)"
+    sent = llm.everything_sent
+    assert "7345" not in sent and "Cairo" not in sent
+
+
+def test_dashboard_hides_small_groups_per_panel():
+    tiny = _csv(rows=6)                       # 3 + 3 rows per department: under the minimum group size
+    llm = MockLLM([DASH])
+    out = data_qa.ask_table(tiny, "t.csv", "dashboard", "en", provider=llm, detect=fake_detect)
+    assert out["status"] == "ok"
+    assert out["panels"][1]["rows"] == [] and out["panels"][1]["notices"]
+
+
+def test_the_exact_llm_request_is_kept_on_this_computer_as_proof(tmp_path):
+    import json
+    llm = data_qa.AuditedProvider(MockLLM([PLAN]), "groq", "m", data_dir=tmp_path)
+    out = data_qa.ask_table(_csv(), "t.csv", f"average salary, call {PHONE}", "en", provider=llm, detect=fake_detect)
+    assert out["status"] == "ok", out
+    doc = json.loads((tmp_path / "last_llm_request.json").read_text(encoding="utf-8"))
+    raw = json.dumps(doc, ensure_ascii=False)
+    assert "col_2" in doc["user"] and "plan_schema" in doc
+    assert PHONE not in raw and "7345" not in raw and "Cairo" not in raw and "Giza" not in raw
+    assert "api" not in " ".join(doc).lower().replace("plan_schema", "")        # no key field at all
+
+
+def test_last_request_is_what_the_audit_button_shows(tmp_path):
+    assert data_qa.last_request(tmp_path) is None
+    llm = data_qa.AuditedProvider(MockLLM([PLAN]), "groq", "m1", data_dir=tmp_path)
+    data_qa.ask_table(_csv(), "t.csv", "average salary per department", "en", provider=llm, detect=fake_detect)
+    got = data_qa.last_request(tmp_path)
+    assert got["provider"] == "groq" and got["model"] == "m1"
+    assert "average salary per department" in got["user"] and "7345" not in got["user"]
+    assert set(got) == {"time", "provider", "model", "system", "user"}                 # no schema blob, no key
+
+
+def test_lower_min_group_shows_a_small_result_and_default_still_hides_it():
+    tiny = b"dept,budget\nA,100\nB,250\n"
+    plan = {"version": 1, "metrics": [{"op": "sum", "column": "col_2", "as": "total"}]}
+    hidden = data_qa.ask_table(tiny, "b.csv", "total budget", "en", provider=MockLLM([plan]), detect=fake_detect)
+    assert hidden["status"] == "ok" and hidden["rows"] == []
+    data_qa.reset_guards()
+    shown = data_qa.ask_table(tiny, "b.csv", "total budget", "en", provider=MockLLM([plan]), detect=fake_detect, min_group=2)
+    assert shown["status"] == "ok" and shown["rows"] and "350" in str(shown["rows"][0])
+    assert data_qa._clamp_group(1) == 2 and data_qa._clamp_group("x") == 5 and data_qa._clamp_group(999) == 50
