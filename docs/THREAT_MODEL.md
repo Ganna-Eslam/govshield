@@ -58,6 +58,41 @@ value is in the README.
   third party to find values; name models are pinned to exact commits and run offline.
 - **Errors carry no values.** Refusal reasons and logs name a type or a count, not the value.
 
+## Questions on tables (Phase 2)
+
+A person asks a question about a table; a language model writes a calculation plan; the plan runs
+on this computer against the original table; the answer is shown after the output guard.
+
+**What leaves the computer:** column aliases (`col_1`...), column kinds, a header as a "safe
+label" only when `detect()` finds nothing in it and the column is not an identifier or a secret,
+and the question after `detect()` (values replaced by placeholders). Rows never leave. The real
+header names are shown on the local screen only.
+
+**What stops it:**
+- Identifier and secret columns are never sent and never computed on (count, filter, group, sort).
+- A secret in any cell or header blocks the whole file; a secret in the question blocks the question
+  (it is not replaced by a placeholder, so no copy is kept to restore).
+- A wrong or hostile plan is rejected by the validator (unknown operation, extra field, blocked
+  column, size limits). The user sees the plan and approves it before it runs. An LLM that obeys a
+  prompt injection still cannot get identifiers or rows, because the checks do not depend on what
+  the model says (`tests/test_agent_integration.py`).
+- The output guard hides groups smaller than the minimum (default 5), single cells built on too few
+  values, and min/max by default (they equal one person's value in a small group).
+- **Differencing:** two answers whose row sets are nested and differ by fewer than the minimum
+  would reveal that small group by subtraction. The session keeps the row sets that were shown and
+  refuses the second question. State is in memory only and is cleared with the session.
+
+**What it does not protect against:**
+- A column kind the classifier gets wrong. Low-confidence columns are listed for the person to
+  confirm; a wrong confirmation is the person's.
+- A header that is itself a sensitive value but looks harmless to `detect()` (it is sent as a label).
+- Differencing across different splits (department x city) or by adding three or more answers. Only
+  nested pairs are caught. An attacker with a long session can still narrow things down.
+- A value in the question that is not an exact table value (a typo or an abbreviation) is not
+  replaced with a placeholder; it is sent if `detect()` does not flag it.
+- The model provider sees the question, the aliases, the kinds and the safe labels.
+- Averages over small but allowed groups (the minimum is a count, not a privacy guarantee).
+
 ## Open items
 
 - Aligning the picture rules with the text rules for every type (date of birth in a picture is
