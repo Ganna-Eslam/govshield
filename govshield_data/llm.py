@@ -208,8 +208,11 @@ class OpenAICompatProvider:
                 continue
             if r.status_code in (401, 403):
                 raise LLMError("AUTH_FAILED")
+            if r.status_code == 400 and "json_validate_failed" in (getattr(r, "text", "") or ""):
+                last = "BAD_RESPONSE"                   # the model's JSON was cut or malformed: ask again
+                continue
             if r.status_code != 200:
-                raise LLMError("REQUEST_REJECTED")
+                raise LLMError("REQUEST_REJECTED_%d" % r.status_code)     # the status number only, no body
             try:
                 text = r.json()["choices"][0]["message"]["content"] or ""
                 return extract_json_object(text)

@@ -111,7 +111,7 @@
         $("plan").textContent = "";
         $("notices").textContent = "";
         $("result").textContent = "";
-        $("result").appendChild(box("err", (data && data.message) || T.fail + "unknown"));
+        $("result").appendChild(box("err", ((data && data.message) || T.fail + "unknown") + (data && data.detail ? " [" + String(data.detail).slice(0, 60) + "]" : "")));
         if (data && data.code === "NO_API_KEY") $("setup").hidden = false;
       }
     } catch (e) {

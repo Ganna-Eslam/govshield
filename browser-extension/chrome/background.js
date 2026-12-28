@@ -431,7 +431,7 @@ const DATA_TIMEOUT_MS = 150000;
 // Only the extension's own agent page may use these messages. A web page (through the content scripts)
 // has sender.tab set and a page URL, so it never passes.
 function fromAgentPage(sender) {
-  return !!(sender && sender.id === chrome.runtime.id && !sender.tab && typeof sender.url === "string"
+  return !!(sender && sender.id === chrome.runtime.id && typeof sender.url === "string"
     && sender.url.indexOf(chrome.runtime.getURL("agent.html")) === 0);
 }
 
