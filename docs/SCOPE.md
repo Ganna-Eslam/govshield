@@ -13,6 +13,7 @@
 - claude.ai and every other site, voice, desktop and mobile apps.
 - Word documents (`.docx`) and archives; they are refused with a reason.
 - Handwriting and heavily distorted pictures.
+- Crowded phone photos (for example a photographed paper with a dense table, stamps and a signature): the page is never sent unprotected, but unreadable areas are covered with large `[[HIDDEN]]` boxes, so the picture may be hard to use, or the file is blocked. A text-first path for pictures (sending the recognised text with tokens instead of a redrawn picture) was considered and left out of this phase. See docs/OCR.md, known limits.
 - Any claim of compliance with a regulation.
 - The Phase 2 agent: its design is open (whether the model is local or external, how much the
   agent may see). The rule that does not change: the model never sees the original values.
