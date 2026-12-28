@@ -1,4 +1,5 @@
 """GovShield data engine (Phase 2, Heba): compute plan schema, validator and local compute engine."""
+from .agent import Agent, AgentAnswer, AgentProposal, Step
 from .errors import Issue, PlanRejected
 from .executor import execute_plan
 from .limits import DEFAULT_LIMITS, Limits
@@ -13,6 +14,6 @@ from .question_gate import GatedQuestion, QuestionBlocked, gate_question
 from .validator import parse_and_validate, validate_plan
 
 __all__ = [
-    "AnthropicProvider", "ColumnKind", "ColumnSpec", "GatedQuestion", "LLMConfigError", "LLMError", "MockLLM", "OpenAICompatProvider", "Notice", "OutputPolicy", "PlanDeclined", "PlannedQuery", "ProtectedResult", "QuestionBlocked", "classify_column", "gate_question", "protect_result", "request_plan", "run_protected", "ComputePlan", "ComputeResult", "DEFAULT_LIMITS", "Issue", "Limits",
+    "Agent", "AgentAnswer", "AgentProposal", "Step", "AnthropicProvider", "ColumnKind", "ColumnSpec", "GatedQuestion", "LLMConfigError", "LLMError", "MockLLM", "OpenAICompatProvider", "Notice", "OutputPolicy", "PlanDeclined", "PlannedQuery", "ProtectedResult", "QuestionBlocked", "classify_column", "gate_question", "protect_result", "request_plan", "run_protected", "ComputePlan", "ComputeResult", "DEFAULT_LIMITS", "Issue", "Limits",
     "PlanRejected", "TableSchema", "execute_plan", "parse_and_validate", "parse_plan", "validate_plan",
 ]

@@ -109,10 +109,34 @@ rows do not print in `repr`, and the raw dump method is `to_raw_dict()` on purpo
 - The LLM may answer `{"cannot_answer": true}` (`PlanDeclined`). Anything else must pass `parse_plan`
   and `validate_plan`, so an injected "return the original rows" can only ever become a refused plan.
 
+## Agent loop (Week 3): `govshield_data/agent.py`
+
+    agent = Agent(provider, detect, table_check=scan_for_secrets, alias_values=alias_values)
+    proposal = agent.propose(question, schema, df)               # asks the model, computes nothing
+    answer = agent.execute(proposal, schema, df, guard=guard)    # after the user approves; local only
+
+- **Observe:** secrets check on the whole table, `detect()` on the question, table values replaced
+  (`value_aliases`). Any failure sends nothing.
+- **Plan:** one call, then the validator. A refused or unreadable plan is asked again (3 attempts, 5 at
+  most); the model gets the refusal codes and positions only. Auth and timeout errors stop at once.
+- **Execute:** differencing guard (one per table per session), then `run_protected`.
+- **No re-plan after approval:** a blocked or hidden result is final, so the loop never searches for a
+  way around a guard.
+- The differencing guard has its own `min_group` (default 5). Keep it equal to the output policy's.
+
+## Comparison without / with the Agent (Week 4)
+
+    python eval/agent_compare/compare.py             # needs GOVSHIELD_LLM_API_KEY / _MODEL
+    python eval/agent_compare/compare.py --dry-run   # checks the script only
+
+25 questions on the 45-row made-up table. Both modes share every guard, so leaks should be equal and
+only the answers can differ. **Not yet run against a real model**, so there is no quality result.
+
 ## Still open
 
-- **Differencing across questions** (ask for all, then all-but-one): the guard works per answer. Session
-  tracking of overlapping questions is the Week 3-4 item.
+- **Differencing across questions:** `engine-data/differencing.py` blocks two nested sets that differ by
+  fewer than 5 rows. It does **not** block adding several results: per-department totals (a 3-person
+  department hidden) followed by the company total still gives that department's total by subtraction.
 - **`median`** now follows the `min`/`max` rule (removed by default). Team to confirm.
 - **Placeholders** in filter values are restored locally by `request_plan`; an unmatched one is refused
   (`UNRESOLVED_PLACEHOLDER`).

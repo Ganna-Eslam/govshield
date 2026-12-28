@@ -25,12 +25,13 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "eng
 from classifier_adapter import SecretInTable, check_table, hend_classify, unsure_columns  # noqa: E402,F401
 from value_aliases import alias_values  # noqa: E402
 from differencing import DifferencingBlocked, DifferencingGuard  # noqa: E402,F401
+from secrets_check import scan_for_secrets  # noqa: E402
 
-from govshield_data import (ColumnKind, Issue, LLMConfigError, LLMError, OutputPolicy, PlanDeclined,
+from govshield_data import (Agent, ColumnKind, Issue, LLMConfigError, LLMError, OutputPolicy, PlanDeclined,
                             PlanRejected, QuestionBlocked, TableSchema, classify_column,
                             parse_and_validate, request_plan, run_protected)
 from govshield_data.planner import PlannedQuery
-from govshield_data.question_gate import gate_question
+from govshield_data.question_gate import GatedQuestion, gate_question
 from govshield_data.schema_map import BLOCKED_KINDS
 from govshield_data.table_load import TableLoadError, table_load_bytes
 
@@ -84,8 +85,23 @@ def make_provider():
 
 def ask(question: str, schema: TableSchema, detect, n_rows: int, provider=None,
         df: pd.DataFrame | None = None) -> PlannedQuery:
-    mask = None if df is None else (lambda text: alias_values(text, df, schema))
-    return request_plan(question, schema, provider or make_provider(), detect, n_rows=n_rows, mask=mask)
+    """With the table: through the Agent (a refused plan is asked again, up to 3 times). Nothing is
+    computed here; run() does that after the user approves."""
+    if df is None:
+        return request_plan(question, schema, provider or make_provider(), detect, n_rows=n_rows)
+    agent = Agent(provider or make_provider(), detect, table_check=scan_for_secrets, alias_values=alias_values)
+    p = agent.propose(question, schema, df)
+    if p.status == "ready":
+        return PlannedQuery(p.plan, GatedQuestion(p.question_sent))
+    if p.status == "declined":
+        raise PlanDeclined()
+    if p.status == "rejected":
+        raise PlanRejected(p.issues)
+    if p.status == "error":
+        raise LLMError(p.code)
+    if p.code == "SECRET_IN_TABLE":
+        raise SecretInTable(p.code)
+    raise QuestionBlocked(p.code)
 
 
 def manual_plan(question: str, plan_json: str, schema: TableSchema, detect, n_rows: int) -> PlannedQuery:
