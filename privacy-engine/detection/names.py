@@ -140,23 +140,28 @@ class NameRecognizer(Recognizer):
     pack = "core"
 
     def find(self, text, norm):
-        words = []
+        words, attached = [], set()          # attached: "عبدالله" مكتوبة ملزوقة (مش محتاجة تتدمج مع الكلمة اللي بعدها)
         for m in WORD.finditer(text):
             s, e, w = m.start(), m.end(), norm_ar(m.group())
             # واو العطف اللازقة: "وأحمد" -> "أحمد" و"وأبو" -> "أبو"
             if (w not in FIRST_NAMES and w not in KUNYA and w.startswith("\u0648")
                     and (w[1:] in FIRST_NAMES or w[1:] in KUNYA)):
                 s, w = s + 1, w[1:]
+            # "وعبدالرحمن" / "وعبدالله": واو العطف لازقة في اسم "عبد..." (كانت بتفوّت الاسم كله)
+            if (w not in FIRST_NAMES and w.startswith("\u0648") and _is_abd_compound(w[1:])
+                    and w[1:] not in FIRST_NAMES):
+                s, w = s + 1, w[1:]
             if _is_abd_compound(w) and w not in FIRST_NAMES:
                 w = "عبد"
+                attached.add(s)
             words.append([s, e, w])
 
         # "عبد الرحمن" / "عبد الله": الكلمتين اسم واحد
         merged, k = [], 0
         while k < len(words):
             cur = words[k]
-            if (cur[2] == "عبد" and k + 1 < len(words) and words[k + 1][2].startswith("ال")
-                    and _adjacent(text, cur[1], words[k + 1][0])):
+            if (cur[2] == "عبد" and cur[0] not in attached and k + 1 < len(words)
+                    and words[k + 1][2].startswith("ال") and _adjacent(text, cur[1], words[k + 1][0])):
                 merged.append([cur[0], words[k + 1][1], "عبد"])
                 k += 2
             else:
