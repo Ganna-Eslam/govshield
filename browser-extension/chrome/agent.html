@@ -22,7 +22,11 @@
   table { border-collapse:collapse; width:100%; margin:8px 0; }
   th, td { border:1px solid #c9d4e2; padding:6px 10px; text-align:start; }
   th { background:#eef3fa; }
+  pre { white-space:pre-wrap; word-break:break-word; background:#0f1b2d; color:#dbe7f7; padding:12px; border-radius:8px; font:12px/1.6 ui-monospace,Consolas,monospace; direction:ltr; text-align:left; max-height:340px; overflow:auto; }
   [hidden] { display:none !important; }
+  body.embed { padding:0; background:#fff; font-size:15px; }
+  body.embed main { margin:0; max-width:none; border:0; border-radius:0; padding:14px; }
+  body.embed h1 { font-size:1.25rem; }
 </style>
 <main>
   <h1>مساعد الجداول</h1>
@@ -50,6 +54,9 @@
     <textarea id="question" rows="3" maxlength="1000" placeholder="مثال: متوسط الراتب لكل قسم"></textarea>
     <label for="lang">لغة الإجابة</label>
     <select id="lang"><option value="ar">العربية</option><option value="en">English</option></select>
+    <label for="mingroup">أقل عدد صفوف يظهر في النتيجة</label>
+    <select id="mingroup"><option value="5">5 (الافتراضي، الأكثر أماناً)</option><option value="3">3</option><option value="2">2</option><option value="10">10</option></select>
+    <p class="note">لو الجدول مش بيانات أشخاص (ميزانيات مثلاً) تقدري تنزّليه. لو فيه أشخاص سيبيه 5، لأن الأرقام المبنية على صفوف قليلة ممكن تكشف شخص بعينه.</p>
     <button id="go" type="button">اسأل</button>
   </section>
 
@@ -60,6 +67,11 @@
     <h2>النتيجة</h2>
     <div id="notices"></div>
     <div id="result"></div>
+  </section>
+  <section id="auditsec">
+    <button id="audit" type="button">إيه اللي النموذج شافه؟</button>
+    <p class="note" id="auditnote" hidden>ده نص آخر طلب اتبعت للنموذج الخارجي بالحرف. مفيش فيه صفوف ولا قيم من الجدول، وموجود على جهازك بس.</p>
+    <pre id="auditbox" hidden></pre>
   </section>
 </main>
 <script src="agent.js"></script>

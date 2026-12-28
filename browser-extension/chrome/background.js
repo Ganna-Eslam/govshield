@@ -453,12 +453,30 @@ async function dataCall(path, init) {
   return res.json();
 }
 
+// The launcher button on the chat sites can open the assistant in a small window of its own (used when
+// a site's page policy does not let the panel show inside the chat). Nothing is passed to it.
+const AGENT_HOSTS = new Set(["chatgpt.com", "gemini.google.com", "claude.ai"]);
+chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
+  if (!msg || msg.type !== "govshield.openAgent") return;
+  let host = "";
+  try { host = new URL(sender && sender.url || "").hostname; } catch (e) { /* none */ }
+  if (!sender || sender.id !== chrome.runtime.id || !sender.tab || !AGENT_HOSTS.has(host)) {
+    sendResponse({ error: "not allowed" });
+    return;
+  }
+  chrome.windows.create({ url: chrome.runtime.getURL("agent.html"), type: "popup", width: 480, height: 800 },
+    () => sendResponse({ result: { ok: true } }));
+  return true;
+});
+
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   if (!msg || typeof msg.type !== "string" || msg.type.indexOf("govshield.data") !== 0) return;
   if (!fromAgentPage(sender)) { sendResponse({ error: "not allowed" }); return; }
   let job;
   if (msg.type === "govshield.dataStatus") {
     job = dataCall("status", { method: "GET" });
+  } else if (msg.type === "govshield.dataAudit") {
+    job = dataCall("last-request", { method: "GET" });
   } else if (msg.type === "govshield.dataKey" && typeof msg.apiKey === "string") {
     job = dataCall("llm-key", {
       method: "POST", headers: { "content-type": "application/json" },
@@ -474,6 +492,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     form.append("file", new Blob([b64ToBytes(msg.b64)]), typeof msg.name === "string" ? msg.name : "table.csv");
     form.append("question", msg.question);
     form.append("lang", msg.lang === "en" ? "en" : "ar");
+    form.append("min_group", String(Math.max(2, Math.min(50, parseInt(msg.minGroup, 10) || 5))));
     form.append("sheet", String(Number.isInteger(msg.sheet) && msg.sheet >= 0 ? msg.sheet : 0));
     job = dataCall("ask", { method: "POST", body: form });
   } else {

@@ -15,6 +15,9 @@ class Limits:
     max_in_values: int = 100          # entries in an `in` / `not_in` list
     max_value_len: int = 200          # characters in one filter value
     max_output_rows: int = 1_000      # rows a result may hold (plan.limit is capped by this)
+    max_derive: int = 8
+    max_panels: int = 6
+    max_table_output_rows: int = 50_000   # rows a "table" result may hold
     max_complexity: int = 24          # filters + metrics + 2*group_by + order_by
 
 

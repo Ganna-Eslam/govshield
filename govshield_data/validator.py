@@ -30,13 +30,26 @@ def validate_plan(plan: ComputePlan, schema: TableSchema, *, n_rows: int | None 
     if n_rows is not None and n_rows > limits.max_table_rows:
         add("TABLE_TOO_LARGE")
 
+    if plan.kind == "dashboard":
+        if len(plan.panels) > limits.max_panels:
+            add("LIMIT_EXCEEDED", "panels")
+        for i in range(min(len(plan.panels), limits.max_panels)):
+            try:
+                validate_plan(plan.panel_plan(i), schema, n_rows=n_rows, limits=limits)
+            except PlanRejected as e:
+                issues.extend(Issue(x.code, f"panels[{i}]" + ("." + x.path if x.path else "")) for x in e.issues)
+        if issues:
+            raise PlanRejected(issues)
+        return
+
     # ---- complexity ----------------------------------------------------------------------
     if len(plan.filters) > limits.max_filters: add("LIMIT_EXCEEDED", "filters")
     if len(plan.metrics) > limits.max_metrics: add("LIMIT_EXCEEDED", "metrics")
     if len(plan.group_by) > limits.max_group_by: add("LIMIT_EXCEEDED", "group_by")
     if len(plan.order_by) > limits.max_order_by: add("LIMIT_EXCEEDED", "order_by")
     if plan.limit is not None and plan.limit > limits.max_output_rows: add("LIMIT_EXCEEDED", "limit")
-    score = len(plan.filters) + len(plan.metrics) + 2 * len(plan.group_by) + len(plan.order_by)
+    if len(plan.derive) > limits.max_derive: add("LIMIT_EXCEEDED", "derive")
+    score = len(plan.derive) + len(plan.filters) + len(plan.metrics) + 2 * len(plan.group_by) + len(plan.order_by)
     if score > limits.max_complexity: add("LIMIT_EXCEEDED")
 
     def column_of(alias: str, path: str):
@@ -92,6 +105,24 @@ def validate_plan(plan: ComputePlan, schema: TableSchema, *, n_rows: int | None 
             pass  # counting non-empty cells of a text column is harmless
         if m.round is not None and m.op in _ORDERED_METRICS and spec.kind == ColumnKind.DATE:
             add("TYPE_MISMATCH", f"{p}.round")
+
+    # ---- derive (new computed columns) ---------------------------------------------------
+    dnames = [d.name for d in plan.derive]
+    if len(set(dnames)) != len(dnames):
+        add("DUPLICATE_NAME", "derive")
+    for i, d in enumerate(plan.derive):
+        p = f"derive[{i}]"
+        if schema.get(d.name) is not None:
+            add("DUPLICATE_NAME", f"{p}.name")           # must not look like a real column alias
+        spec = column_of(d.column, f"{p}.column")
+        if spec is not None and spec.kind not in NUMERIC_KINDS:
+            add("TYPE_MISMATCH", f"{p}.column")
+        if d.other is not None:
+            ospec = column_of(d.other, f"{p}.other")
+            if ospec is not None and ospec.kind not in NUMERIC_KINDS:
+                add("TYPE_MISMATCH", f"{p}.other")
+        if d.op == "div" and d.value is not None and d.value == 0:
+            add("BAD_FILTER_VALUE", f"{p}.value")
 
     # ---- output names --------------------------------------------------------------------
     names = list(plan.group_by) + [m.name for m in plan.metrics]

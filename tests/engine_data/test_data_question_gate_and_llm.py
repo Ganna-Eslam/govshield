@@ -207,7 +207,7 @@ def test_plan_schema_is_enforced_through_forced_tool_use():
     sent = tools["submit_plan"]["input_schema"]
     dumped = json.dumps(sent)
     assert "$ref" not in dumped and "$defs" not in dumped and "title" not in sent      # flat, self-contained
-    assert set(sent["properties"]) == {"version", "filters", "group_by", "metrics", "order_by", "limit"}
+    assert set(sent["properties"]) == {"version", "kind", "filters", "group_by", "metrics", "derive", "panels", "order_by", "limit"}
     assert sent["additionalProperties"] is False
     assert sent["properties"]["metrics"]["items"]["properties"]["op"]["enum"] == \
         ["count", "sum", "avg", "min", "max", "median", "pct_of_total"]
