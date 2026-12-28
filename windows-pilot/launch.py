@@ -32,6 +32,18 @@ def local_token(home):
     return token
 
 
+def import_bundled_llm(exe_dir, home):
+    """A build made for one person can carry the AI key (llm.env next to GovShield.exe). Copy it to the
+    data folder the first time; never overwrite what the person set up there."""
+    src, dst = exe_dir / 'llm.env', home / 'llm.env'
+    try:
+        if src.is_file() and not dst.exists():
+            home.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(src, dst)
+    except OSError:
+        pass                                  # the agent then asks for a key on its own page
+
+
 def show_token(token):
     print('\n' + '=' * 65, flush=True)
     print(f'   GOVSHIELD TOKEN   (paste only into GovShield Extension options)\n\n   {token}\n')
@@ -125,6 +137,7 @@ def main():
     if variant not in ('pilot', 'full'):
         raise RuntimeError('Unknown Windows build variant.')
     token = local_token(Path(os.environ['LOCALAPPDATA']) / 'GovShield')
+    import_bundled_llm(Path(sys.executable).resolve().parent, Path(os.environ['LOCALAPPDATA']) / 'GovShield')
     for key in ('GOVSHIELD_NER_MODEL', 'GOVSHIELD_NER_MODEL_EN'):
         os.environ.pop(key, None)
     os.environ['GOVSHIELD_GLINER_MODEL'] = 'GannaEslam38/govshield-gliner-pii'   # the bundled, pinned model

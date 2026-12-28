@@ -249,6 +249,60 @@ async def protect_file(
     }
 
 
+@app.get("/api/v1/data/status")
+def data_status(x_govshield_token: str | None = Header(default=None)):
+    """Is the table agent usable here? (needs its engine files and an LLM key on this computer)"""
+    check_token(x_govshield_token)
+    try:
+        import data_qa
+    except Exception as exc:
+        return {"available": False, "llm_configured": False, "reason": "engine: %s" % type(exc).__name__}
+    return {"available": True, "llm_configured": data_qa.llm_configured(),
+            "provider": data_qa.llm_provider() if data_qa.llm_configured() else ""}
+
+
+class LlmKeyRequest(BaseModel):
+    api_key: str = Field(min_length=20, max_length=300)
+    model: str = Field(default="", max_length=80)
+    provider: str = Field(default="", max_length=20)
+
+
+@app.post("/api/v1/data/llm-key")
+def data_llm_key(req: LlmKeyRequest, x_govshield_token: str | None = Header(default=None)):
+    """Save the AI key on this computer (never logged, never returned)."""
+    check_token(x_govshield_token)
+    try:
+        import data_qa
+        data_qa.save_llm_key(req.api_key, req.model, provider=req.provider)
+    except ValueError:
+        raise HTTPException(status_code=400, detail="bad key")
+    except Exception as exc:
+        return {"status": "error", "detail": type(exc).__name__}
+    return {"status": "saved"}
+
+
+@app.post("/api/v1/data/ask")
+async def data_ask(
+    file: UploadFile = File(...),
+    question: str = Form(..., min_length=1, max_length=1000),
+    lang: str = Form("ar"),
+    sheet: int = Form(0, ge=0, le=50),
+    x_govshield_token: str | None = Header(default=None),
+):
+    """A question about one table (CSV/XLSX). The rows stay on this computer; an external LLM only
+    gets column aliases, kinds, safe labels and the masked question. The answer is already through
+    the output guard. Any failure is {"status": "error", "code": ...} (codes, never values)."""
+    check_token(x_govshield_token)
+    raw = await file.read()
+    try:
+        import data_qa
+    except Exception as exc:                 # pandas or the engine files missing: closed-fail
+        return {"status": "error", "code": "ENGINE_MISSING", "message": "The table engine is not installed.",
+                "detail": type(exc).__name__}
+    return await run_in_threadpool(data_qa.ask_table, raw, file.filename or "table.csv", question, lang,
+                                   sheet=sheet)
+
+
 @app.post("/api/v1/restore/response")
 def restore_response(req: RestoreRequest, x_govshield_token: str | None = Header(default=None)):
     check_token(x_govshield_token)

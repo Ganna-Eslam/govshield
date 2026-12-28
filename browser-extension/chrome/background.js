@@ -421,3 +421,65 @@ chrome.webNavigation.onBeforeNavigate.addListener((d) => {
   if (d.frameId !== 0) return;
   chrome.tabs.update(d.tabId, { url: chrome.runtime.getURL("viewer.html") + "?src=" + encodeURIComponent(d.url) }).catch(() => {});
 }, { url: [{ schemes: ["http", "https", "file"], pathSuffix: ".pdf" }] });
+
+// ------------------------------------------------------------------ table assistant (agent.html only)
+// A question about one table (CSV / XLSX). The rows stay on this computer: the service runs the question
+// locally and only an external LLM sees column aliases, kinds and the masked question.
+const DATA_BASE = "http://127.0.0.1:8000/api/v1/data/";
+const DATA_TIMEOUT_MS = 150000;
+
+// Only the extension's own agent page may use these messages. A web page (through the content scripts)
+// has sender.tab set and a page URL, so it never passes.
+function fromAgentPage(sender) {
+  return !!(sender && sender.id === chrome.runtime.id && typeof sender.url === "string"
+    && sender.url.indexOf(chrome.runtime.getURL("agent.html")) === 0);
+}
+
+async function dataCall(path, init) {
+  const serviceToken = await getServiceToken();
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), DATA_TIMEOUT_MS);
+  let res;
+  try {
+    res = await fetchPaired(DATA_BASE + path, Object.assign({}, init, { signal: ctrl.signal }), serviceToken);
+  } catch (e) {
+    throw new Error(e && e.name === "AbortError" ? "the local GovShield service did not answer in time"
+      : "the local GovShield service is not reachable");
+  } finally {
+    clearTimeout(timer);
+  }
+  if (res.status === 401) throw new Error("the local GovShield service rejected the token");
+  if (!res.ok) throw new Error("the local GovShield service answered HTTP " + res.status);
+  return res.json();
+}
+
+chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
+  if (!msg || typeof msg.type !== "string" || msg.type.indexOf("govshield.data") !== 0) return;
+  if (!fromAgentPage(sender)) { sendResponse({ error: "not allowed" }); return; }
+  let job;
+  if (msg.type === "govshield.dataStatus") {
+    job = dataCall("status", { method: "GET" });
+  } else if (msg.type === "govshield.dataKey" && typeof msg.apiKey === "string") {
+    job = dataCall("llm-key", {
+      method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ api_key: msg.apiKey, model: typeof msg.model === "string" ? msg.model : "",
+                            provider: typeof msg.provider === "string" ? msg.provider : "" })
+    });
+  } else if (msg.type === "govshield.dataAsk" && typeof msg.b64 === "string" && typeof msg.question === "string") {
+    if (!msg.b64 || msg.b64.length > MAX_FILE_B64) {
+      sendResponse({ error: "the table is empty or too large (limit 5 MB)" });
+      return;
+    }
+    const form = new FormData();
+    form.append("file", new Blob([b64ToBytes(msg.b64)]), typeof msg.name === "string" ? msg.name : "table.csv");
+    form.append("question", msg.question);
+    form.append("lang", msg.lang === "en" ? "en" : "ar");
+    form.append("sheet", String(Number.isInteger(msg.sheet) && msg.sheet >= 0 ? msg.sheet : 0));
+    job = dataCall("ask", { method: "POST", body: form });
+  } else {
+    return;
+  }
+  job.then((result) => sendResponse({ result }),
+           (err) => sendResponse({ error: String((err && err.message) || err) }));
+  return true;
+});

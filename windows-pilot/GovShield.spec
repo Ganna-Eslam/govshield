@@ -14,7 +14,7 @@ if not model_cache.is_dir():
 
 # Flat imports let Analysis find dependencies. The app modules will be omitted
 # from the frozen archive and read from the external app folder instead.
-paths = [repo / 'local-service', engine] + [engine / sub for sub in (
+paths = [repo / 'local-service', engine, repo / 'engine-data'] + [engine / sub for sub in (
     'detection', 'files', 'masking', 'policy', 'validation', 'vault',
 )]
 datas = [(str(engine / 'models.lock.json'), 'govshield-data'),
@@ -32,6 +32,9 @@ for dist in ('torch', 'transformers', 'huggingface-hub', 'tokenizers', 'safetens
 pdf_datas, pdf_binaries, pdf_hidden = collect_all('pypdfium2')
 pdf2_datas, pdf2_binaries, pdf2_hidden = collect_all('pypdfium2_raw')
 datas += pdf_datas + pdf2_datas
+pd_datas, pd_binaries, pd_hidden = collect_all('pandas')
+datas += pd_datas
+hidden_pandas = pd_hidden
 # GLiNER (names and addresses) and the encoder tokenizer it loads.
 gl_datas, gl_binaries, gl_hidden = collect_all('gliner')
 gl_hidden += collect_submodules('google.protobuf')
@@ -41,9 +44,9 @@ for dist in ('sentencepiece', 'protobuf'):
         datas += copy_metadata(dist)
     except Exception:
         pass
-binaries = pdf_binaries + pdf2_binaries + gl_binaries
+binaries = pdf_binaries + pdf2_binaries + gl_binaries + pd_binaries
 
-hidden = collect_submodules('uvicorn') + pdf_hidden + pdf2_hidden + gl_hidden + [
+hidden = collect_submodules('uvicorn') + pdf_hidden + pdf2_hidden + gl_hidden + hidden_pandas + [
     'sentencepiece',
     'transformers.models.deberta_v2.configuration_deberta_v2',
     'transformers.models.deberta_v2.modeling_deberta_v2',
@@ -61,9 +64,10 @@ hidden = collect_submodules('uvicorn') + pdf_hidden + pdf2_hidden + gl_hidden + 
     'torch._C', 'torch.nn.functional', 'torch.utils.data',
     'tokenizers', 'safetensors.torch', 'python_multipart', 'python_multipart.multipart',
     'lxml.etree', 'lxml._elementpath',      # DOCX masking
+    'pandas', 'requests',                   # table agent (govshield_data)
 ]
 
-a = Analysis([str(here / 'launch.py')], pathex=[str(p) for p in paths],
+a = Analysis([str(here / 'launch.py')], pathex=[str(p) for p in paths] + [str(repo)],
              binaries=binaries, datas=datas, hiddenimports=hidden,
              excludes=['tensorflow', 'torchvision', 'torchaudio', 'streamlit', 'IPython', 'pytest']
                       + ([] if full else ['pymupdf', 'fitz']),
@@ -71,6 +75,7 @@ a = Analysis([str(here / 'launch.py')], pathex=[str(p) for p in paths],
 # Keep third-party native and Python dependencies, not our app source. Otherwise
 # the frozen importer can load old copies even when a replacement app is present.
 app_modules = {p.stem for directory in paths for p in directory.glob('*.py')}
+app_modules |= {'govshield_data', 'core', 'guards'}     # app packages of the table agent: read from the app folder
 a.pure = [item for item in a.pure if item[0].split('.')[0] not in app_modules]
 pyz = PYZ(a.pure)
 exe = EXE(pyz, a.scripts, [], exclude_binaries=True, name='GovShield',

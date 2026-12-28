@@ -19,3 +19,6 @@ sentencepiece
 protobuf==7.36.2
 # Word (.docx) masking in the local service (privacy-engine/files/docx_masker.py)
 lxml>=5.0
+# Table agent (govshield_data): tables and the LLM call
+pandas>=2.2
+requests>=2.31

@@ -26,6 +26,7 @@ from PIL import ImageFilter
 MODE = os.environ.get("GOVSHIELD_OCR_UNREAD", "cover")
 CONTRAST = int(os.environ.get("GOVSHIELD_OCR_UNREAD_CONTRAST", "6"))
 MAX_AREA = float(os.environ.get("GOVSHIELD_OCR_UNREAD_MAX_AREA", "0.25"))
+SPLIT_BANDS = os.environ.get("GOVSHIELD_OCR_SPLIT_BANDS", "1") != "0"
 
 
 def _runs(mask, gap):
@@ -42,6 +43,22 @@ def _runs(mask, gap):
         prev = i
     out.append((start, prev))
     return out
+
+
+def _split_band(prof, r0, r1, limit):
+    """Cut a tall band of ink rows into line-sized bands at the rows with the least ink.
+
+    Packed lines (a crowded photo) touch each other, so the row grouping returns one band many
+    lines high and the page gets one giant cover. The cut row belongs to both halves: whatever ink
+    is on it stays covered."""
+    if r1 - r0 + 1 <= limit:
+        return [(r0, r1)]
+    lo = r0 + int(0.5 * limit)
+    hi = min(r1 - int(0.3 * limit), r0 + int(1.5 * limit))
+    if lo >= hi:
+        return [(r0, r1)]
+    cut = lo + int(prof[lo:hi + 1].argmin())
+    return _split_band(prof, r0, cut, limit) + _split_band(prof, cut, r1, limit)
 
 
 DECOR_STRONG = int(os.environ.get("GOVSHIELD_OCR_DECOR_STRONG", "60"))
@@ -155,8 +172,15 @@ def find_unread(img, boxes, max_area=None):
     for x0, y0, x1, y1 in photos:
         regions.append((int(x0 / scale), int(y0 / scale), int((x1 - x0) / scale) + 1, int((y1 - y0) / scale) + 1))
         area += (x1 - x0) * (y1 - y0)
-    rows = ink.sum(axis=1) >= max(3, int(0.003 * W))
+    prof = ink.sum(axis=1)
+    rows = prof >= max(3, int(0.003 * W))
+    heights = sorted(w.height * scale for w in boxes if getattr(w, "height", 0) > 0)
+    med_h = heights[len(heights) // 2] if heights else 0.012 * max(H, W)
+    limit = max(30, int(2.5 * med_h))
+    bands = []
     for r0, r1 in _runs(rows, 3):
+        bands += _split_band(prof, r0, r1, limit) if SPLIT_BANDS else [(r0, r1)]
+    for r0, r1 in bands:
         h = r1 - r0 + 1
         if h < 6:
             continue                              # rules, underlines, dots

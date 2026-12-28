@@ -156,3 +156,67 @@ class AnthropicProvider:
                 last = "BAD_RESPONSE"
                 continue
         raise LLMError(last)
+
+
+class OpenAICompatProvider:
+    """Any OpenAI-style /chat/completions API (Groq, Ollama, ...). JSON mode: the plan schema is part of
+    the system prompt and the reply must be ONE JSON object. Same closed-fail rules as AnthropicProvider:
+    no key, no model or no base URL means no call; errors carry a code only."""
+
+    def __init__(self, api_key: str | None = None, model: str | None = None, base_url: str | None = None, *,
+                 timeout: float = 30.0, max_retries: int = 2, max_tokens: int = 4096, session=None,
+                 sleep: Callable[[float], None] = time.sleep):
+        self._key = api_key or os.environ.get("GOVSHIELD_LLM_API_KEY", "")
+        self._model = model or os.environ.get("GOVSHIELD_LLM_MODEL", "")
+        self._base = (base_url or os.environ.get("GOVSHIELD_LLM_BASE_URL", "")).rstrip("/")
+        if not self._key:
+            raise LLMConfigError("NO_API_KEY")
+        if not self._model:
+            raise LLMConfigError("NO_MODEL")
+        local = self._base.startswith(("http://127.0.0.1", "http://localhost"))
+        if not (self._base.startswith("https://") or local):
+            raise LLMConfigError("BAD_BASE_URL")          # a key never travels over plain http to another host
+        self._timeout = float(os.environ.get("GOVSHIELD_LLM_TIMEOUT", timeout))
+        self._retries, self._max_tokens, self._sleep = max_retries, max_tokens, sleep
+        if session is None:
+            import requests
+            session = requests.Session()
+        self._session = session
+
+    def __repr__(self) -> str:
+        return f"OpenAICompatProvider(model={self._model!r})"          # never prints the key
+
+    def complete(self, system: str, user: str, schema: dict) -> dict:
+        system_full = (system + "\n\nThe plan JSON schema. Reply with ONE JSON object in this format and "
+                       "nothing else:\n" + json.dumps(inline_schema(schema), ensure_ascii=False))
+        body = {"model": self._model, "temperature": 0, "max_tokens": self._max_tokens,
+                "response_format": {"type": "json_object"},
+                "messages": [{"role": "system", "content": system_full}, {"role": "user", "content": user}]}
+        headers = {"authorization": "Bearer " + self._key, "content-type": "application/json"}
+        last = "UNAVAILABLE"
+        for attempt in range(self._retries + 1):
+            if attempt:
+                self._sleep(min(8.0, 0.5 * 2 ** (attempt - 1)))
+            try:
+                r = self._session.post(self._base + "/chat/completions", headers=headers, json=body,
+                                       timeout=self._timeout)
+            except Exception as e:
+                last = "TIMEOUT" if "timeout" in type(e).__name__.lower() else "NETWORK"
+                continue
+            if r.status_code in _RETRY_STATUS:
+                last = "RATE_LIMITED" if r.status_code == 429 else "UNAVAILABLE"
+                continue
+            if r.status_code in (401, 403):
+                raise LLMError("AUTH_FAILED")
+            if r.status_code == 400 and "json_validate_failed" in (getattr(r, "text", "") or ""):
+                last = "BAD_RESPONSE"                   # the model's JSON was cut or malformed: ask again
+                continue
+            if r.status_code != 200:
+                raise LLMError("REQUEST_REJECTED_%d" % r.status_code)     # the status number only, no body
+            try:
+                text = r.json()["choices"][0]["message"]["content"] or ""
+                return extract_json_object(text)
+            except (LLMError, ValueError, AttributeError, KeyError, IndexError, TypeError):
+                last = "BAD_RESPONSE"
+                continue
+        raise LLMError(last)

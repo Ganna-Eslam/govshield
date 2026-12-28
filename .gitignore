@@ -16,6 +16,7 @@ node_modules/
 /vault/
 samples/
 *.key
+llm.env
 *.map.enc
 *.masked.*
 *.restored.*
