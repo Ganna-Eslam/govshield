@@ -195,6 +195,14 @@ def describe_plan(plan, schema, lang: str) -> list[str]:
         op = getattr(f.op, "value", f.op)
         val = f.value if f.value is not None else ", ".join(map(str, f.values or []))
         lines.append(f"{'فلتر' if ar else 'Filter'}: {_col(schema, f.column)} {op} {val}".strip())
+    _ops = {"mul": "×", "add": "+", "sub": "−", "div": "÷"}
+    for d in plan.derive:
+        what = _col(schema, d.column)
+        if d.op in ("pct_up", "pct_down"):
+            how = f"{'+' if d.op == 'pct_up' else '−'}{d.value}%"
+        else:
+            how = f"{_ops[d.op]} {d.value if d.value is not None else _col(schema, d.other)}"
+        lines.append(f"{'عمود جديد' if ar else 'New column'}: {d.name} = {what} {how}")
     if plan.group_by:
         lines.append(f"{'تجميع حسب' if ar else 'Group by'}: " + ", ".join(_col(schema, a) for a in plan.group_by))
     for m in plan.metrics:
@@ -206,6 +214,41 @@ def describe_plan(plan, schema, lang: str) -> list[str]:
     if plan.limit:
         lines.append(f"{'حد أقصى' if ar else 'Limit'}: {plan.limit}")
     return lines
+
+
+def _table_answer(planned, schema, df, table, filename: str, lang: str) -> dict:
+    """kind "table": the table with the new columns as a CSV for the person's own disk. The LLM never sees it."""
+    import base64
+    import re as _re
+    from govshield_data.executor import execute_table
+    out, warns = execute_table(planned.plan, schema, df)
+    names = [d.name for d in planned.plan.derive]
+    csv = out.to_csv(index=False).encode("utf-8-sig")             # BOM: Excel opens Arabic correctly
+    stem = _re.sub(r"[^\w\-]+", "_", (filename or "table").rsplit(".", 1)[0], flags=_re.UNICODE).strip("_") or "table"
+    ar = lang == "ar"
+    notices = [("الملف الناتج فيه كل الصفوف المطابقة، وبيتحفظ على جهازك بس." if ar
+                else "The result file holds every matching row and stays on your computer.")]
+    for w in warns:
+        if w.code == "division_by_zero":
+            notices.append(("قسمة على صفر في %d صف: الخلية اتساب فاضية." if ar else "Division by zero in %d rows: left empty.") % w.count)
+        elif w.code == "truncated":
+            notices.append(("اتقطع %d صف من النتيجة بسبب الحد الأقصى." if ar else "%d rows were cut by the size limit.") % w.count)
+        elif w.code == "unparseable_cells":
+            notices.append(("%d خلية مش رقم واتسابت فاضية." if ar else "%d cells were not numbers and were left empty.") % w.count)
+    return {
+        "status": "ok",
+        "kind": "table",
+        "plan": describe_plan(planned.plan, schema, lang),
+        "notices": notices,
+        "columns": names,
+        "preview": out[names].head(5).where(out[names].head(5).notna(), "").values.tolist(),
+        "rows_out": int(len(out)),
+        "csv_b64": base64.b64encode(csv).decode("ascii"),
+        "filename": stem + "_result.csv",
+        "question_sent": planned.gated.text,
+        "unsure_columns": [],
+        "table": {"rows": int(table.n_rows), "columns": int(table.n_cols)},
+    }
 
 
 def ask_table(raw: bytes, filename: str, question: str, lang: str = "ar", *, sheet: int = 0,
@@ -229,6 +272,8 @@ def ask_table(raw: bytes, filename: str, question: str, lang: str = "ar", *, she
         schema = TableSchema.from_columns(list(zip(df.columns, kinds))).with_safe_labels(detect)
         planned = request_plan(question, schema, provider, detect, n_rows=len(df),
                                mask=lambda text: alias_values(text, df, schema))
+        if planned.plan.kind == "table":
+            return _table_answer(planned, schema, df, table, filename, lang)
         _guard_for(df).check_and_record(planned.plan, schema, df)
         policy = OutputPolicy(lang=lang, label_is_sensitive=lambda s: bool(detect(s)))
         protected = run_protected(planned.plan, schema, df, policy)

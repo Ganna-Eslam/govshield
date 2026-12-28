@@ -156,3 +156,28 @@ def test_groq_key_is_recognised_and_the_provider_is_chosen(monkeypatch, tmp_path
     assert "GOVSHIELD_LLM_PROVIDER" not in os.environ
     with pytest.raises(ValueError):
         data_qa.save_llm_key(key, provider="somebody-else")
+
+TABLE_PLAN = {"version": 1, "kind": "table",
+              "derive": [{"name": "salary_plus_20", "op": "pct_up", "column": "col_2", "value": 20}]}
+
+
+def test_table_plan_returns_a_csv_with_the_new_column_and_llm_sees_no_values():
+    import base64
+    llm = MockLLM([TABLE_PLAN])
+    out = data_qa.ask_table(_csv(), "t.csv", "raise salaries by 20 percent", "en", provider=llm, detect=fake_detect)
+    assert out["status"] == "ok" and out["kind"] == "table", out
+    csv = base64.b64decode(out["csv_b64"]).decode("utf-8-sig").splitlines()
+    assert csv[0] == "department,salary,city,salary_plus_20"
+    assert csv[1].endswith(",8814.00") and len(csv) == 25            # 7345 * 1.2, every row kept
+    assert out["filename"] == "t_result.csv" and out["rows_out"] == 24
+    assert out["columns"] == ["salary_plus_20"] and len(out["preview"]) == 5
+    assert any("salary_plus_20" in line for line in out["plan"])
+    sent = llm.everything_sent
+    assert "7345" not in sent and "Cairo" not in sent
+
+
+def test_table_plan_on_a_non_numeric_column_is_rejected():
+    llm = MockLLM([{"version": 1, "kind": "table",
+                    "derive": [{"name": "x", "op": "mul", "column": "col_1", "value": 2}]}] * 3)
+    out = data_qa.ask_table(_csv(), "t.csv", "double the department", "en", provider=llm, detect=fake_detect)
+    assert out["status"] == "error" and out["code"] == "PLAN_REJECTED" and "TYPE_MISMATCH" in out["detail"]

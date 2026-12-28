@@ -453,6 +453,22 @@ async function dataCall(path, init) {
   return res.json();
 }
 
+// The launcher button on the chat sites can open the assistant in a small window of its own (used when
+// a site's page policy does not let the panel show inside the chat). Nothing is passed to it.
+const AGENT_HOSTS = new Set(["chatgpt.com", "gemini.google.com", "claude.ai"]);
+chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
+  if (!msg || msg.type !== "govshield.openAgent") return;
+  let host = "";
+  try { host = new URL(sender && sender.url || "").hostname; } catch (e) { /* none */ }
+  if (!sender || sender.id !== chrome.runtime.id || !sender.tab || !AGENT_HOSTS.has(host)) {
+    sendResponse({ error: "not allowed" });
+    return;
+  }
+  chrome.windows.create({ url: chrome.runtime.getURL("agent.html"), type: "popup", width: 480, height: 800 },
+    () => sendResponse({ result: { ok: true } }));
+  return true;
+});
+
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   if (!msg || typeof msg.type !== "string" || msg.type.indexOf("govshield.data") !== 0) return;
   if (!fromAgentPage(sender)) { sendResponse({ error: "not allowed" }); return; }

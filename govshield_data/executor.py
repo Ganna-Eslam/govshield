@@ -174,6 +174,8 @@ def _sort_rows(rows: list[tuple], idx: int, descending: bool) -> list[tuple]:
 
 def execute_plan(plan: ComputePlan, schema: TableSchema, df: pd.DataFrame,
                  limits: Limits = DEFAULT_LIMITS, *, limit_rows: bool = True) -> ComputeResult:
+    if plan.kind != "aggregate":
+        raise PlanRejected([Issue("WRONG_KIND")])           # a table plan goes through execute_table
     validate_plan(plan, schema, n_rows=len(df), limits=limits)
 
     used = set(plan.group_by) | {f.column for f in plan.filters} | {m.column for m in plan.metrics if m.column}
@@ -240,3 +242,58 @@ def execute_plan(plan: ComputePlan, schema: TableSchema, df: pd.DataFrame,
 
     return ComputeResult(columns=columns, rows=[r[:-2] for r in out], rows_in=t.n, rows_matched=len(rows),
                          group_sizes=[r[-1] for r in out], supports=[r[-2] for r in out], warnings=warnings)
+
+
+def _derive_value(d, a: Decimal | None, b: Decimal | None) -> Decimal | None:
+    if a is None:
+        return None
+    if d.op in ("pct_up", "pct_down"):
+        f = Decimal(str(d.value)) / 100
+        return a * (1 + f if d.op == "pct_up" else 1 - f)
+    if d.other is not None and b is None:
+        return None
+    r = b if d.other is not None else Decimal(str(d.value))
+    if d.op == "mul":
+        return a * r
+    if d.op == "add":
+        return a + r
+    if d.op == "sub":
+        return a - r
+    return None if r == 0 else a / r                         # div: a zero divisor leaves the cell empty
+
+
+def execute_table(plan: ComputePlan, schema: TableSchema, df: pd.DataFrame,
+                  limits: Limits = DEFAULT_LIMITS) -> tuple[pd.DataFrame, list[ResultWarning]]:
+    """kind "table": the matched rows of the ORIGINAL table (all its columns) plus the derived columns.
+    Local only: the caller must never send this frame to the LLM. Returns (frame, warnings)."""
+    if plan.kind != "table":
+        raise PlanRejected([Issue("WRONG_KIND")])
+    validate_plan(plan, schema, n_rows=len(df), limits=limits)
+
+    used = {f.column for f in plan.filters} | {d.column for d in plan.derive} | {d.other for d in plan.derive if d.other}
+    t = _Table(df, schema, used)
+    warnings = list(t.warnings)
+    rows = _filter_rows(t, plan.filters)
+    cap = min(plan.limit or limits.max_table_output_rows, limits.max_table_output_rows)
+    if len(rows) > cap:
+        warnings.append(ResultWarning("truncated", "", len(rows) - cap))
+        rows = rows[:cap]
+
+    out = df.iloc[rows].copy()
+    zero_div: dict[str, int] = {}
+    with localcontext() as ctx:
+        ctx.prec, ctx.rounding = _PREC, ROUND_HALF_UP
+        for d in plan.derive:
+            a_vals = t.values(d.column)
+            b_vals = t.values(d.other) if d.other else None
+            places = d.round if d.round is not None else 2
+            col = []
+            for i in rows:
+                b = b_vals[i] if b_vals is not None else None
+                v = _derive_value(d, a_vals[i], b)
+                if v is None and a_vals[i] is not None and d.op == "div" and (b_vals is None or b == 0):
+                    zero_div[d.name] = zero_div.get(d.name, 0) + 1
+                col.append(None if v is None else format(_quant(v, places), "f"))
+            out[d.name] = pd.Series(col, index=out.index, dtype=object)
+    warnings += [ResultWarning("division_by_zero", name, n) for name, n in zero_div.items()]
+    return out.reset_index(drop=True), warnings

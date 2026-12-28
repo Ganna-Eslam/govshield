@@ -1,0 +1,89 @@
+// GovShield table assistant inside the chat pages (ChatGPT, Gemini, Claude): a small button that opens the
+// assistant (agent.html) in a panel beside the chat. The panel is the extension's own page in an iframe:
+// the file you choose and the answers never touch the chat page, and this script never sees them.
+// If the site's page policy refuses the panel, the button opens the assistant in a small window instead.
+(() => {
+  "use strict";
+  if (window.__govshieldLauncher) return;
+  window.__govshieldLauncher = true;
+
+  const SRC = chrome.runtime.getURL("agent.html?embed=1");
+  const ORIGIN = new URL(SRC).origin;
+  let host = null, root = null, panel = null, frame = null, note = null, ready = false, timer = 0;
+
+  function popup() {
+    try { chrome.runtime.sendMessage({ type: "govshield.openAgent" }, () => { void chrome.runtime.lastError; }); } catch (e) { /* ignore */ }
+  }
+
+  function build() {
+    host = document.createElement("div");
+    host.setAttribute("data-govshield", "agent-launcher");
+    host.style.cssText = "all:initial;position:fixed;z-index:2147483644;right:16px;bottom:64px;";
+    root = host.attachShadow({ mode: "closed" });
+    const style = document.createElement("style");
+    style.textContent = `
+      .btn { all:initial; display:block; cursor:pointer; padding:8px 14px; border-radius:999px; color:#fff; background:#16488d;
+             font:12px/1.4 system-ui,-apple-system,Segoe UI,sans-serif; box-shadow:0 4px 16px rgba(0,0,0,.35); }
+      .panel { position:fixed; right:16px; bottom:110px; top:56px; width:min(460px,94vw); display:none; flex-direction:column;
+               background:#fff; border-radius:12px; overflow:hidden; box-shadow:0 12px 40px rgba(0,0,0,.45); direction:rtl; }
+      .panel.open { display:flex; }
+      .bar { display:flex; gap:8px; align-items:center; justify-content:space-between; padding:6px 10px; background:#16488d; color:#fff;
+             font:12px system-ui,sans-serif; }
+      .bar button { all:initial; cursor:pointer; color:#fff; background:rgba(255,255,255,.18); border-radius:6px; padding:2px 8px; font:12px system-ui,sans-serif; }
+      iframe { flex:1; border:0; width:100%; background:#fff; }
+      .note { padding:8px 12px; background:#fff6e0; color:#5a4300; font:12px/1.5 system-ui,sans-serif; display:none; }
+      .note.show { display:block; }
+    `;
+    const btn = document.createElement("button");
+    btn.className = "btn";
+    btn.type = "button";
+    btn.textContent = "📊 مساعد الجداول";
+    btn.addEventListener("click", toggle);
+
+    panel = document.createElement("div");
+    panel.className = "panel";
+    const bar = document.createElement("div");
+    bar.className = "bar";
+    const title = document.createElement("span");
+    title.textContent = "GovShield · مساعد الجداول";
+    const actions = document.createElement("span");
+    const win = document.createElement("button");
+    win.type = "button"; win.textContent = "نافذة منفصلة";
+    win.addEventListener("click", () => { popup(); close(); });
+    const x = document.createElement("button");
+    x.type = "button"; x.textContent = "إغلاق"; x.style.marginInlineStart = "6px";
+    x.addEventListener("click", close);
+    actions.append(win, x);
+    bar.append(title, actions);
+    note = document.createElement("div");
+    note.className = "note";
+    note.textContent = "الموقع ده مانع عرض اللوحة هنا. دوس «نافذة منفصلة».";
+    panel.append(bar, note);
+    root.append(style, btn, panel);
+    (document.body || document.documentElement).appendChild(host);
+  }
+
+  function open() {
+    if (!frame) {
+      frame = document.createElement("iframe");
+      frame.setAttribute("allow", "");
+      frame.src = SRC;
+      panel.appendChild(frame);
+      timer = setTimeout(() => { if (!ready) note.classList.add("show"); }, 3000);
+    }
+    panel.classList.add("open");
+  }
+  function close() { panel.classList.remove("open"); }
+  function toggle() { panel.classList.contains("open") ? close() : open(); }
+
+  window.addEventListener("message", (ev) => {
+    if (ev.origin !== ORIGIN || !ev.data || ev.data.govshieldAgent !== "ready") return;
+    if (frame && ev.source === frame.contentWindow) { ready = true; clearTimeout(timer); note.classList.remove("show"); }
+  });
+
+  function start() {
+    if (!document.body) { setTimeout(start, 300); return; }
+    build();
+  }
+  start();
+})();

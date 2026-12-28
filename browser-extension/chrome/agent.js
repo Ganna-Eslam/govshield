@@ -2,12 +2,16 @@
 // builds HTML from the answer: everything is written with textContent.
 (function () {
   const $ = (id) => document.getElementById(id);
+  if (/[?&]embed=1\b/.test(location.search)) {
+    document.body.classList.add("embed");
+    try { window.parent.postMessage({ govshieldAgent: "ready" }, "*"); } catch (e) { /* standalone */ }
+  }
   const MAX_BYTES = 5 * 1024 * 1024;
   const T = {
     ready: "جاهز.", working: "بيشتغل... (ممكن ياخد دقيقة)", pickFile: "اختار الجدول الأول.", askFirst: "اكتب سؤالك.",
     tooBig: "الجدول أكبر من 5 ميجا.", noRows: "مفيش نتيجة ظاهرة (يمكن اتخفت لحماية الخصوصية).",
     unsure: "أعمدة النظام مش متأكد من نوعها (اتعاملت كنص): ", keySaved: "اتحفظ المفتاح.", keyBad: "المفتاح مش بالشكل الصح.",
-    fail: "تعذّر التنفيذ: "
+    fail: "تعذّر التنفيذ: ", rowsOut: "عدد الصفوف في الملف الناتج: ", download: "تنزيل الجدول الناتج (CSV)"
   };
 
   function send(message) {
@@ -62,8 +66,34 @@
     notices.textContent = "";
     (data.notices || []).forEach((n) => notices.appendChild(box("warn", n)));
     if (data.unsure_columns && data.unsure_columns.length) notices.appendChild(box("warn", T.unsure + data.unsure_columns.join(", ")));
+    if (data.kind === "table") { showTable(data); return; }
     if (data.rows && data.rows.length) fill($("result"), data.rows, data.columns || []);
     else { $("result").textContent = ""; $("result").appendChild(box("warn", T.noRows)); }
+  }
+
+  function showTable(data) {
+    const res = $("result");
+    res.textContent = "";
+    res.appendChild(box("ok", T.rowsOut + data.rows_out));
+    if (data.preview && data.preview.length) {
+      const holder = document.createElement("div");
+      fill(holder, data.preview, data.columns || []);
+      res.appendChild(holder);
+    }
+    try {
+      const bin = atob(data.csv_b64 || "");
+      const bytes = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(new Blob([bytes], { type: "text/csv" }));
+      a.download = String(data.filename || "result.csv").replace(/[^\w.\-]+/g, "_");
+      a.textContent = T.download;
+      a.className = "btn";
+      a.style.cssText = "display:inline-block;margin-top:10px;padding:8px 14px;background:#14488a;color:#fff;border-radius:8px;text-decoration:none";
+      res.appendChild(a);
+    } catch (e) {
+      res.appendChild(box("err", T.fail + "csv"));
+    }
   }
 
   async function refreshStatus() {

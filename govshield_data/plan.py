@@ -19,6 +19,7 @@ Scalar = Union[StrictBool, StrictInt, StrictFloat, StrictStr]
 
 FilterOp = Literal["eq", "ne", "gt", "gte", "lt", "lte", "in", "not_in", "between", "is_null", "not_null"]
 MetricOp = Literal["count", "sum", "avg", "min", "max", "median", "pct_of_total"]
+DeriveOp = Literal["mul", "add", "sub", "div", "pct_up", "pct_down"]
 
 _SINGLE = {"eq", "ne", "gt", "gte", "lt", "lte"}
 _LIST = {"in", "not_in"}
@@ -65,18 +66,55 @@ class Metric(_Strict):
         return self
 
 
+class Derive(_Strict):
+    """A new column computed row by row from ONE numeric column and a number or another numeric column.
+    mul/add/sub/div: column OP (value | other).  pct_up: column * (1 + value/100).  pct_down: * (1 - value/100)."""
+    name: Alias
+    op: DeriveOp
+    column: Alias
+    value: StrictInt | StrictFloat | None = None
+    other: Alias | None = None
+    round: int | None = Field(default=None, ge=0, le=6)
+
+    @model_validator(mode="after")
+    def _operand(self):
+        if (self.value is None) == (self.other is None):
+            raise ValueError("exactly one of value / other")
+        if self.op in ("pct_up", "pct_down") and self.value is None:
+            raise ValueError("a percentage needs a number")
+        return self
+
+
 class OrderBy(_Strict):
     by: Alias
     direction: Literal["asc", "desc"] = "asc"
 
 
 class ComputePlan(_Strict):
+    """kind "aggregate" (default): filters + group_by + metrics -> a protected summary.
+    kind "table": filters + derive -> a copy of the table, rows kept, with new computed columns."""
     version: Literal[1]
+    kind: Literal["aggregate", "table"] = "aggregate"
     filters: list[Filter] = Field(default_factory=list, max_length=32)
     group_by: list[Alias] = Field(default_factory=list, max_length=8)
-    metrics: list[Metric] = Field(min_length=1, max_length=32)
+    metrics: list[Metric] = Field(default_factory=list, max_length=32)
+    derive: list[Derive] = Field(default_factory=list, max_length=16)
     order_by: list[OrderBy] = Field(default_factory=list, max_length=8)
     limit: int | None = Field(default=None, ge=1, le=100_000)
+
+    @model_validator(mode="after")
+    def _kind_shape(self):
+        if self.kind == "aggregate":
+            if not self.metrics:
+                raise ValueError("EMPTY_PLAN")
+            if self.derive:
+                raise ValueError("derive needs kind table")
+        else:
+            if not self.derive:
+                raise ValueError("EMPTY_PLAN")
+            if self.metrics or self.group_by or self.order_by:
+                raise ValueError("a table plan has no metrics, group_by or order_by")
+        return self
 
 
 def _reject_constant(name: str):
@@ -94,6 +132,8 @@ def _code_for(err: dict) -> str:
     if t == "string_pattern_mismatch":
         return "BAD_NAME"
     if t in ("too_short",) and loc and loc[-1] == "metrics":
+        return "EMPTY_PLAN"
+    if t == "value_error" and "EMPTY_PLAN" in str(err.get("msg", "")):
         return "EMPTY_PLAN"
     return "SCHEMA_ERROR"
 
