@@ -109,3 +109,12 @@ def test_a_real_address_is_still_an_address(monkeypatch):
         SimpleNamespace(type="ADDRESS", start=0, end=len(val), value=val)])
     ents, *_ = ocr_engine._analyze([line])
     assert [e.type for e in ents] == ["ADDRESS"]
+
+
+def test_short_original_is_not_found_inside_a_longer_word():
+    leak = ocr_engine._original_leak
+    assert not leak("إدارة الموارد البشرية", {"بشرية"})          # 'البشرية' is an ordinary word
+    assert leak("الاسم بشرية", {"بشرية"})                         # the value itself, as a whole word
+    assert leak("الاسم وبشرية", {"بشرية"})                        # with a one-letter prefix
+    assert leak("Name Khaled Mansour Ali", {"khaledmansourali"})  # long values: found anywhere
+    assert not leak("something else", {"khaledmansourali"})

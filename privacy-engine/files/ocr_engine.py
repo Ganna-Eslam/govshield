@@ -648,6 +648,25 @@ def _shaky_guess(ent, originals):
     return not any(o in v or (len(v) >= 5 and v in o) for o in originals)
 
 
+SHORT_ORIGINAL = 7        # up to this many letters an original must be a whole word, not a piece of a longer one
+
+
+def _original_leak(text, originals):
+    """Is any original value still readable in the read-back text? A long value is found as a piece of the
+    text; a short one only as a whole word (optionally with a one-letter prefix such as و/ب/ل/ف/ك), because a
+    short guess like 'بشرية' is also inside the ordinary word 'البشرية' and that is not a leak."""
+    flat = _norm(text)
+    words = [_norm(w) for w in text.split()]
+    for v in originals:
+        if v not in flat:
+            continue
+        if len(v) > SHORT_ORIGINAL:
+            return True
+        if any(w == v or (len(w) == len(v) + 1 and w.endswith(v) and w[0] in "وبلفك") for w in words):
+            return True
+    return False
+
+
 def _leftover(text):
     """Anything sensitive still readable? Same rules as protection, including the OCR rules."""
     fixed = ocr_fix(text)
@@ -957,8 +976,10 @@ def _protect_image_core(img, mode="redact", vault=None, review=None, max_unread=
             if ents:
                 reason = reason or "sensitive pattern still readable after protection"
                 repair += [w for e in ents for w in e.words]
-            elif originals and any(v in _norm(text) for v in originals):
+            elif originals and _original_leak(text, originals):
                 reason = reason or "an original value is still readable after protection"
+                if os.environ.get("GOVSHIELD_OCR_DEBUG"):
+                    print("   STILL READABLE originals:", sorted(v for v in originals if v in _norm(text)), flush=True)
         if reason is None:
             break
         if _expired():
