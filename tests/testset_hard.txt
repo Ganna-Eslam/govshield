@@ -72,3 +72,7 @@ token = {SECRET|sk-abcdefghijklmnopqrstuvwxyz123456}
 Please review the attached report before Monday
 The total is 4,200 EGP for 3 items
 الكود الداخلي للمنتج SKU-4471
+# --- واو العطف لازقة في اسم مركب بـ"عبد" ---
+حضر {PERSON|محمد عبدالله} و{PERSON|عبدالرحمن محمد عبدالله} الاجتماع
+قابلت {PERSON|مازن فتحي إبراهيم} و{PERSON|عبدالرحمن السيد} امبارح
+اسمه {PERSON|وليد سليمان} وبيشتغل مع {PERSON|عبدالعزيز مصطفى}

@@ -148,6 +148,13 @@ def gen_passport():
     return rng.choice("ABC") + digits(8)
 
 
+CITIES = ["القاهرة", "الجيزة", "الإسكندرية", "المنصورة", "أسيوط", "طنطا", "الأقصر", "أسوان", "بورسعيد", "الزقازيق"]
+
+
+def gen_city():
+    return rng.choice(CITIES)
+
+
 def gen_url():
     return f"https://{rng.choice(['portal', 'www', 'app'])}.{rng.choice(['example.gov.eg', 'company.com', 'service.org'])}/{rand_str(6, string.ascii_lowercase)}"
 
@@ -177,7 +184,7 @@ GEN = {"PERSON": gen_person, "PERSON_EN": gen_person_en, "NID": gen_nid, "PHONE"
        "LANDLINE": gen_landline, "EMAIL": gen_email, "CARD": gen_card, "IBAN": gen_iban,
        "SECRET": gen_secret, "CAR_PLATE": gen_plate, "TAX_ID": gen_taxid,
        "COMMERCIAL_REG": gen_commercial, "PASSPORT": gen_passport, "URL": gen_url, "IP": gen_ip,
-       "MRN": gen_mrn, "EMPLOYEE_ID": gen_empid, "SALARY": gen_salary, "CASE_NO": gen_caseno}
+       "ADDRESS": gen_city, "MRN": gen_mrn, "EMPLOYEE_ID": gen_empid, "SALARY": gen_salary, "CASE_NO": gen_caseno}
 
 # ---------------- Templates ----------------
 TEMPLATES = [
@@ -188,7 +195,7 @@ TEMPLATES = [
     "الرقم القومي للمريض {NID}",
     "تم التحويل على البطاقة {CARD} النهاردة",
     "حسابي البنكي {IBAN} ومحتاج أراجع الحركات",
-    "اسمه {PERSON} وساكن في القاهرة",
+    "اسمه {PERSON} وساكن في {ADDRESS}",
     "{PERSON} و{PERSON} حضروا الاجتماع",
     "الإعداد اللي عندي هو {SECRET} وعايز أدخل",
     "كلمني على {PHONE} لو في أي حاجة",
