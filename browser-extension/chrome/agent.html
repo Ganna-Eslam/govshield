@@ -30,8 +30,15 @@
 
   <section id="setup" class="box warn" hidden>
     <strong>لازم تضبط مفتاح الذكاء الاصطناعي مرة واحدة على الجهاز ده.</strong>
-    <label for="key">مفتاح <bdi>Anthropic API</bdi></label>
+    <label for="provider">الخدمة</label>
+    <select id="provider">
+      <option value="groq">Groq (فيه خطة مجانية)</option>
+      <option value="anthropic">Anthropic</option>
+    </select>
+    <label for="key">مفتاح <bdi>API</bdi></label>
     <input type="password" id="key" dir="ltr" autocomplete="off" spellcheck="false" maxlength="300">
+    <label for="model">اسم النموذج <bdi>(اختياري)</bdi></label>
+    <input type="text" id="model" dir="ltr" autocomplete="off" spellcheck="false" maxlength="80" placeholder="الافتراضي">
     <button id="savekey" type="button">احفظ المفتاح</button>
     <p class="note" id="keystatus" role="status"></p>
   </section>

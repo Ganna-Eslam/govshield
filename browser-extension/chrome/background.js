@@ -462,7 +462,8 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   } else if (msg.type === "govshield.dataKey" && typeof msg.apiKey === "string") {
     job = dataCall("llm-key", {
       method: "POST", headers: { "content-type": "application/json" },
-      body: JSON.stringify({ api_key: msg.apiKey, model: typeof msg.model === "string" ? msg.model : "" })
+      body: JSON.stringify({ api_key: msg.apiKey, model: typeof msg.model === "string" ? msg.model : "",
+                            provider: typeof msg.provider === "string" ? msg.provider : "" })
     });
   } else if (msg.type === "govshield.dataAsk" && typeof msg.b64 === "string" && typeof msg.question === "string") {
     if (!msg.b64 || msg.b64.length > MAX_FILE_B64) {

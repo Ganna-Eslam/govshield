@@ -257,12 +257,14 @@ def data_status(x_govshield_token: str | None = Header(default=None)):
         import data_qa
     except Exception as exc:
         return {"available": False, "llm_configured": False, "reason": "engine: %s" % type(exc).__name__}
-    return {"available": True, "llm_configured": data_qa.llm_configured()}
+    return {"available": True, "llm_configured": data_qa.llm_configured(),
+            "provider": data_qa.llm_provider() if data_qa.llm_configured() else ""}
 
 
 class LlmKeyRequest(BaseModel):
     api_key: str = Field(min_length=20, max_length=300)
     model: str = Field(default="", max_length=80)
+    provider: str = Field(default="", max_length=20)
 
 
 @app.post("/api/v1/data/llm-key")
@@ -271,7 +273,7 @@ def data_llm_key(req: LlmKeyRequest, x_govshield_token: str | None = Header(defa
     check_token(x_govshield_token)
     try:
         import data_qa
-        data_qa.save_llm_key(req.api_key, req.model)
+        data_qa.save_llm_key(req.api_key, req.model, provider=req.provider)
     except ValueError:
         raise HTTPException(status_code=400, detail="bad key")
     except Exception as exc:

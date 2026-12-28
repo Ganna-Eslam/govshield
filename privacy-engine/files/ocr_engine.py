@@ -517,18 +517,39 @@ def _merge_rects(rects):
     return out
 
 
-def _draw_label_box(draw, rect, label):
-    """White box with a thin outline and `label` inside (shrunk to fit; omitted if nothing fits)."""
+def _label_font(rect, label):
+    """Largest font at which `label` fits the box, or None (then the box stays empty)."""
     l, t, r, b = [int(x) for x in rect]
-    draw.rectangle([l, t, r, b], fill=(255, 255, 255), outline=(0, 0, 0), width=2)
     H, W = b - t, r - l
     for fs in range(max(LABEL_MIN_FONT, min(int(H * 0.7), 40)), LABEL_MIN_FONT - 1, -1):
         f = _font(fs)
         if f is None:
-            return
+            return None
         if f.getlength(label) + 8 <= W:
-            draw.text(((l + r) / 2, (t + b) / 2), label, font=f, fill=(0, 0, 0), anchor="mm")
-            return
+            return f
+    return None
+
+
+def _draw_label_box(draw, rect, label, texts=None):
+    """White box with a thin outline and `label` inside (shrunk to fit; omitted if nothing fits).
+    With `texts` (a list) the label is only queued: boxes that overlap are all drawn first and the
+    labels after them, so a later box never clips an earlier box's label."""
+    l, t, r, b = [int(x) for x in rect]
+    draw.rectangle([l, t, r, b], fill=(255, 255, 255), outline=(0, 0, 0), width=2)
+    f = _label_font(rect, label)
+    if f is None:
+        return
+    item = (((l + r) / 2, (t + b) / 2), label, f)
+    if texts is None:
+        draw.text(item[0], label, font=f, fill=(0, 0, 0), anchor="mm")
+    else:
+        texts.append(((r - l) * (b - t), item))
+
+
+def _flush_labels(draw, texts):
+    """Labels after all boxes; the small ones last so they stay on top of a big box."""
+    for _area, (xy, label, f) in sorted(texts, key=lambda x: -x[0]):
+        draw.text(xy, label, font=f, fill=(0, 0, 0), anchor="mm")
 
 
 def _cover_words(img, words, label=HIDDEN_LABEL):
@@ -609,16 +630,18 @@ def _render_token_page(img, entities, black_words, all_words, vault, trusted=Non
     out = img.copy()
     draw = ImageDraw.Draw(out)
     placements = []
+    texts = []
     for r in _merge_rects([_cover_rect(w) for w in rest]):
-        _draw_label_box(draw, r, HIDDEN_LABEL)
+        _draw_label_box(draw, r, HIDDEN_LABEL, texts)
         placements.append({"rect": tuple(int(x) for x in r), "cover": True})
     for rect, label, _ws in cover_items:
-        _draw_label_box(draw, rect, label)
+        _draw_label_box(draw, rect, label, texts)
         placements.append({"rect": tuple(int(x) for x in rect), "cover": True})
     for ent, (rect, f), first in plans:
         tok = vault.token_for(ent.type, ent.value)
         draw.rectangle(rect, fill=(255, 255, 255), outline=(0, 0, 0), width=2)
-        draw.text(((rect[0] + rect[2]) / 2, (rect[1] + rect[3]) / 2), tok, font=f, fill=(0, 0, 0), anchor="mm")
+        texts.append(((rect[2] - rect[0]) * (rect[3] - rect[1]),
+                      (((rect[0] + rect[2]) / 2, (rect[1] + rect[3]) / 2), tok, f)))
         if not first:
             placements.append({"rect": tuple(int(x) for x in rect), "cover": True})
             continue
@@ -627,6 +650,7 @@ def _render_token_page(img, entities, black_words, all_words, vault, trusted=Non
         placements.append({"token": tok, "type": ent.type, "value": ent.value, "rect": rect,
                            "box": (max(0, u[0] - pad), max(0, u[1] - pad),
                                    min(img.width, u[2] + pad), min(img.height, u[3] + pad))})
+    _flush_labels(draw, texts)
     return out, placements
 
 

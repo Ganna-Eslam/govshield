@@ -7,8 +7,10 @@ One call does what the Streamlit tab does in four steps (table_qa.py):
 What leaves the machine (only to the LLM): column aliases, kinds, safe labels and the question after
 detect(). Rows never leave. The answer returned here is already through the output guard.
 
-The LLM key is read from the environment (GOVSHIELD_LLM_API_KEY, GOVSHIELD_LLM_MODEL) or from
-llm.env in the GovShield data folder (%LOCALAPPDATA%\\GovShield). It is never logged or returned.
+The LLM is Groq (free plan, OpenAI-style API) or Anthropic. Settings come from the environment
+(GOVSHIELD_LLM_API_KEY, GOVSHIELD_LLM_MODEL, GOVSHIELD_LLM_PROVIDER) or from llm.env in the GovShield
+data folder (%LOCALAPPDATA%\\GovShield). A key that starts with gsk_ is taken as Groq. The key is never
+logged or returned.
 """
 from __future__ import annotations
 
@@ -24,7 +26,10 @@ for _p in (BASE, os.path.join(BASE, "engine-data")):
     if _p not in sys.path:
         sys.path.insert(0, _p)
 
-DEFAULT_MODEL = "claude-sonnet-5-5"
+DEFAULT_MODEL = "claude-sonnet-5-5"          # Anthropic
+DEFAULT_MODELS = {"anthropic": DEFAULT_MODEL, "groq": "openai/gpt-oss-120b"}
+GROQ_BASE = "https://api.groq.com/openai/v1"
+PROVIDERS = ("groq", "anthropic")
 MAX_GUARDS = 50
 _GUARDS: "OrderedDict[str, object]" = OrderedDict()
 _LOCK = threading.Lock()
@@ -49,28 +54,48 @@ def _read_env_file(path: Path) -> dict:
     return out
 
 
+def _settings_file(data_dir: Path | None) -> dict:
+    return _read_env_file((data_dir or _data_dir()) / "llm.env")
+
+
+def llm_provider(data_dir: Path | None = None) -> str:
+    f = _settings_file(data_dir)
+    key = os.environ.get("GOVSHIELD_LLM_API_KEY") or f.get("GOVSHIELD_LLM_API_KEY", "")
+    named = (os.environ.get("GOVSHIELD_LLM_PROVIDER") or f.get("GOVSHIELD_LLM_PROVIDER", "")).lower()
+    if named in PROVIDERS:
+        return named
+    return "groq" if key.startswith("gsk_") else "anthropic"
+
+
 def llm_settings(data_dir: Path | None = None) -> tuple[str, str]:
     """-> (api_key, model). Empty key means the agent is not set up."""
-    f = _read_env_file((data_dir or _data_dir()) / "llm.env")
+    f = _settings_file(data_dir)
     key = os.environ.get("GOVSHIELD_LLM_API_KEY") or f.get("GOVSHIELD_LLM_API_KEY", "")
-    model = os.environ.get("GOVSHIELD_LLM_MODEL") or f.get("GOVSHIELD_LLM_MODEL", "") or DEFAULT_MODEL
+    model = (os.environ.get("GOVSHIELD_LLM_MODEL") or f.get("GOVSHIELD_LLM_MODEL", "")
+             or DEFAULT_MODELS[llm_provider(data_dir)])
     return key, model
 
 
-def save_llm_key(api_key: str, model: str = "", data_dir: Path | None = None) -> None:
+def save_llm_key(api_key: str, model: str = "", data_dir: Path | None = None, provider: str = "") -> None:
     """Keep the key for this computer (llm.env in the GovShield data folder) and use it right away.
     Raises ValueError("BAD_KEY_SHAPE") for anything that does not look like an API key."""
     import re
-    key, model = (api_key or "").strip(), (model or "").strip()
+    key, model, provider = (api_key or "").strip(), (model or "").strip(), (provider or "").strip().lower()
+    if provider and provider not in PROVIDERS:
+        raise ValueError("BAD_KEY_SHAPE")
     if not re.fullmatch(r"[A-Za-z0-9_\-]{20,300}", key) or (model and not re.fullmatch(r"[A-Za-z0-9._\-]{3,80}", model)):
         raise ValueError("BAD_KEY_SHAPE")
     folder = data_dir or _data_dir()
     folder.mkdir(parents=True, exist_ok=True)
-    lines = [f"GOVSHIELD_LLM_API_KEY={key}"] + ([f"GOVSHIELD_LLM_MODEL={model}"] if model else [])
+    lines = ([f"GOVSHIELD_LLM_API_KEY={key}"] + ([f"GOVSHIELD_LLM_MODEL={model}"] if model else [])
+             + ([f"GOVSHIELD_LLM_PROVIDER={provider}"] if provider else []))
     (folder / "llm.env").write_text("\n".join(lines) + "\n", encoding="utf-8")
     os.environ["GOVSHIELD_LLM_API_KEY"] = key
-    if model:
-        os.environ["GOVSHIELD_LLM_MODEL"] = model
+    for name, value in (("GOVSHIELD_LLM_MODEL", model), ("GOVSHIELD_LLM_PROVIDER", provider)):
+        if value:
+            os.environ[name] = value
+        else:
+            os.environ.pop(name, None)          # an older choice must not outlive the new key
 
 
 def llm_configured() -> bool:
@@ -78,8 +103,10 @@ def llm_configured() -> bool:
 
 
 def make_provider():
-    from govshield_data import AnthropicProvider
+    from govshield_data import AnthropicProvider, OpenAICompatProvider
     key, model = llm_settings()
+    if llm_provider() == "groq":
+        return OpenAICompatProvider(api_key=key, model=model, base_url=GROQ_BASE)
     return AnthropicProvider(api_key=key, model=model)      # raises LLMConfigError("NO_API_KEY") without a key
 
 

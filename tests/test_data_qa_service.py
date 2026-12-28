@@ -136,3 +136,23 @@ def test_saved_key_is_used_and_bad_shapes_are_refused(monkeypatch, tmp_path):
     assert (tmp_path / "GovShield" / "llm.env").read_text(encoding="utf-8").count("\n") == 2
     monkeypatch.delenv("GOVSHIELD_LLM_API_KEY", raising=False)     # a new process reads the file
     assert data_qa.llm_settings()[0] == good
+
+
+def test_groq_key_is_recognised_and_the_provider_is_chosen(monkeypatch, tmp_path):
+    for k in ("GOVSHIELD_LLM_API_KEY", "GOVSHIELD_LLM_MODEL", "GOVSHIELD_LLM_PROVIDER"):
+        monkeypatch.delenv(k, raising=False)
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
+    key = "gsk_" + "a" * 40
+    data_qa.save_llm_key(key)                                   # no provider given: gsk_ means Groq
+    assert data_qa.llm_provider() == "groq"
+    assert data_qa.llm_settings() == (key, data_qa.DEFAULT_MODELS["groq"])
+    from govshield_data import OpenAICompatProvider
+    assert isinstance(data_qa.make_provider(), OpenAICompatProvider)
+    assert key not in repr(data_qa.make_provider())
+    other = "sk-ant-api03-" + "b" * 30
+    data_qa.save_llm_key(other, provider="anthropic")
+    assert data_qa.llm_provider() == "anthropic" and data_qa.llm_settings()[1] == data_qa.DEFAULT_MODEL
+    data_qa.save_llm_key(other)                                 # the older provider choice is dropped
+    assert "GOVSHIELD_LLM_PROVIDER" not in os.environ
+    with pytest.raises(ValueError):
+        data_qa.save_llm_key(key, provider="somebody-else")

@@ -2,6 +2,8 @@
 import argparse
 import hashlib
 import json
+import re
+import os
 import shutil
 import sys
 import zipfile
@@ -195,6 +197,14 @@ def stage_release(dist, full=False):
     for js in extension.glob('*.js'):
         if 'dev-local-token' in js.read_text(encoding='utf-8'):
             raise SystemExit('A dev token remains in the pilot extension; not packaging it.')
+    bundled = os.environ.get('GOVSHIELD_BUNDLE_LLM_ENV')       # build PC only: a file with the AI key for this build
+    if bundled:
+        text = Path(bundled).read_text(encoding='utf-8-sig')
+        if not re.search(r'^GOVSHIELD_LLM_API_KEY=\S{20,}', text, re.M):
+            raise SystemExit('GOVSHIELD_BUNDLE_LLM_ENV does not hold a GOVSHIELD_LLM_API_KEY line.')
+        (pilot / 'llm.env').write_text(text, encoding='utf-8')
+        print('NOTE: this build carries an AI key (llm.env). Send it to one person only, never publish it, '
+              'and revoke the key when the pilot ends.', flush=True)
     for name in (('RUN_GOVSHIELD.bat',) if full else ('RUN_GOVSHIELD.bat', 'INSTALL_FOR_USERS.html', 'INSTALL_FOR_USERS.md')):
         source_file = ROOT / name if name.endswith('.md') else Path(__file__).parent / name
         shutil.copyfile(source_file, pilot / name)

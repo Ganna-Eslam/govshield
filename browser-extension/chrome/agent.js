@@ -81,7 +81,7 @@
     const key = $("key").value.trim();
     $("savekey").disabled = true;
     try {
-      await send({ type: "govshield.dataKey", apiKey: key });
+      await send({ type: "govshield.dataKey", apiKey: key, model: $("model").value.trim(), provider: $("provider").value });
       $("key").value = "";
       $("keystatus").textContent = T.keySaved;
       await refreshStatus();

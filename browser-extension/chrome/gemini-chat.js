@@ -214,8 +214,13 @@
     if (Date.now() - lastMapFetch < 3000) return;
     lastMapFetch = Date.now();
     try {
-      const r = await ask({ type: "govshield.map", conversationId: CONV });
-      if (r && r.mapping && typeof r.mapping === "object") mapping = Object.assign({}, mapping, r.mapping);
+      // typed text is stored under CONV, files (guard.js) under "guard-<host>"
+      for (const id of [CONV, "guard-" + location.hostname]) {
+        try {
+          const r = await ask({ type: "govshield.map", conversationId: id });
+          if (r && r.mapping && typeof r.mapping === "object") mapping = Object.assign({}, mapping, r.mapping);
+        } catch (e) { /* try the next one */ }
+      }
     } catch (e) { /* keep what we have */ }
   }
 
@@ -226,7 +231,7 @@
     setTimeout(async () => {
       dirty = false;
       if (!unlocked) return;
-      if (/\[\[[A-Z]/.test(document.body.innerText || "") && !Object.keys(mapping).length) await refreshMap();
+      if (/\[\[[A-Z]/.test(document.body.innerText || "")) await refreshMap();
       sweep();
     }, 200);
   });
