@@ -71,6 +71,10 @@ def verify(exe):
     report = run('--version')
     if not re.search(r'^tesseract\s+v?5\.', report, re.M | re.I):
         raise RuntimeError('Pilot requires the UB Mannheim Tesseract 5 x64 CLI.')
+    m = re.search(r'^tesseract\s+v?(\d+)\.(\d+)\.(\d+)', report, re.M | re.I)
+    if not m or tuple(int(x) for x in m.groups()) < (5, 5, 6):
+        raise RuntimeError('Pilot requires Tesseract 5.5.6 or newer (older 5.5.x builds skip whole text lines). '
+                           'Uninstall the old one, install 5.5.6+ in Program Files, then build again.')
     available = run('--list-langs')
     if not {'ara', 'eng'} <= set(available.splitlines()):
         raise RuntimeError('The portable OCR copy did not see both bundled ara and eng languages.')

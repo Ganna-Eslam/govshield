@@ -28,6 +28,8 @@ WizardStyle=modern
 UninstallDisplayName={#AppName}
 DisableDirPage=yes
 DisableReadyPage=yes
+DisableWelcomePage=yes
+DisableFinishedPage=yes
 
 [Files]
 Source: "{#DistDir}\*"; DestDir: "{app}"; Flags: recursesubdirs createallsubdirs ignoreversion
