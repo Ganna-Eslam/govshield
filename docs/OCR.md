@@ -82,6 +82,53 @@ Measured on synthetic pages: a phone number printed 6 to 24 grey levels away fro
 OCR pass and stays visible when this check is off; with it on it is covered. Ordinary pages, quality variants,
 a table with rules, an underline and a checkbox produce no unread regions.
 
+## Tesseract version
+The engine depends on the Tesseract build, not only on our code. On the same synthetic test pages and the
+same `ara`/`eng` language files (same file sizes), measured with `tools/ocr_eval.py --quick` on one Windows PC:
+
+| Tesseract | Over-redaction (mean) | Phone-photo variant, English | Phone-photo variant, Arabic | Values still readable |
+|---|---|---|---|---|
+| 5.5.3 | 0.28 | 0.51 | 0.42 | 0 of 18 |
+| 5.5.6 | 0.15 | 0.26 | 0.14 | 0 of 18 |
+
+With 5.5.3 all three page-layout passes returned no word at all for some plain lines (for example an Arabic
+"job title" line); a one-line read (`--psm 13`) of the same crop did read it. The covered area grew, but nothing
+leaked: an unread line is covered, never skipped. The installer bundles the Tesseract that is installed on
+the build PC, so install 5.5.6 or newer there first. The numbers come from synthetic pages (see Evaluation).
+
+## Unread lines are read once more as a line
+After the harmless-word re-read (`_reread_unread`), ink that no pass read is read again as ONE line
+(`--psm 13`, enlarged 2x, white border). The result is used only when all of these hold: the words span at
+least 60% of the box, at least one word has confidence >= `GOVSHIELD_OCR_MIN_CONF`, and every confident word is
+a known harmless word (same list as the harmless re-read, `not_names`). Shaky words of such a line are covered
+one by one by the normal low-confidence rule. Numbers, emails and unknown words are never accepted this way, so
+that box stays covered as before. `GOVSHIELD_OCR_RESCUE=0` turns it off. The vertical extent of a rescued word
+is taken from the ink box (a one-line read reports the height of the whole crop).
+
+## Verification details
+- The read-back check for "an original value is still readable" matches a value of up to 7 letters only as a
+  whole word (optionally with a one-letter prefix such as و/ب/ل/ف/ك), not as a piece of a longer word. A short model
+  guess such as `بشرية` is also inside the ordinary word `البشرية`, and that used to refuse the whole page.
+  Longer values are still matched anywhere in the text.
+- A model guess read at a mean confidence below `GOVSHIELD_OCR_VERIFY_MIN_CONF` (75) that is not one of the
+  original values is not treated as a leftover in the read-back (it changes on every read of a noisy photo).
+- A single known harmless word that a model tags as an address (a bare job title) is not an address.
+- Time limits: `GOVSHIELD_OCR_IMAGE_DEADLINE` (180 s per image, then the page is refused as "took too long"),
+  `GOVSHIELD_OCR_MAX_SIDE` (2400 px longest side for image files, not for PDF pages),
+  `GOVSHIELD_OCR_REREAD_MAX_BOXES` (6) and `GOVSHIELD_OCR_REREAD_BUDGET` (20 s). The first image after a start also
+  pays the model loading time (about 45-55 s on the test PC).
+
+## Evaluation tools
+- `python tools/ocr_eval.py --quick` draws 3 fake pages (English, Arabic, mixed) with known values, makes variants
+  (clean, 3 degree tilt, noisy, low resolution, phone-photo look), protects each through the same path as the service,
+  reads the protected picture with OCR again and reports: values still readable (`leaked`), over-redaction (changed
+  pixels away from the values) and time per page. `--debug` prints the words that were hidden, the tokens placed and
+  the words covered by the verification; `--save DIR` writes the original and protected pictures.
+- `python tools/ocr_words.py image.png` prints what each OCR pass reads, the unread-ink boxes, and what a one-line read
+  of each box gives. Use it to see why a box was covered.
+- The pages are clean and simple. A result of 0 leaks there does not show that a real phone photo of a crowded
+  document is protected well; use the numbers to compare before and after a change.
+
 ## Modes
 - Black boxes (default, `image_mode="redact"`): irreversible. No mapping, no key file. Safest, and the
   right choice for highly sensitive documents.
@@ -126,11 +173,15 @@ and use De-mask response.
 ## Settings (environment variables)
 `GOVSHIELD_TESSERACT_CMD`, `GOVSHIELD_TESSDATA`, `GOVSHIELD_OCR_LANGS` (default `ara+eng`),
 `GOVSHIELD_OCR_MIN_CONF` (50), `GOVSHIELD_OCR_MIN_DIGITS` (9), `GOVSHIELD_OCR_UNREAD`, `GOVSHIELD_OCR_UNREAD_CONTRAST`, `GOVSHIELD_OCR_UNREAD_MAX_AREA`, `GOVSHIELD_OCR_MIN_PAGE_CONF` (40), `GOVSHIELD_OCR_MAX_PIXELS`,
-`GOVSHIELD_OCR_MAX_PAGES` (30), `GOVSHIELD_OCR_TIMEOUT` (90 s per OCR call), `GOVSHIELD_OCR_PDF_DPI` (250).
+`GOVSHIELD_OCR_MAX_PAGES` (30), `GOVSHIELD_OCR_TIMEOUT` (90 s per OCR call), `GOVSHIELD_OCR_PDF_DPI` (250),
+`GOVSHIELD_OCR_MAX_SIDE` (2400), `GOVSHIELD_OCR_IMAGE_DEADLINE` (180 s), `GOVSHIELD_OCR_VERIFY_MIN_CONF` (75),
+`GOVSHIELD_OCR_REREAD_UNREAD` (1), `GOVSHIELD_OCR_REREAD_MAX_BOXES` (6), `GOVSHIELD_OCR_REREAD_BUDGET` (20 s),
+`GOVSHIELD_OCR_RESCUE` (1), `GOVSHIELD_OCR_DEBUG` (prints which original values were still readable).
 
 ## Setup on Windows
 1. Install Tesseract (UB Mannheim build) and tick the Arabic language data, or copy `ara.traineddata`
-   into its `tessdata` folder.
+   into its `tessdata` folder. Use **5.5.6 or newer**: on the same pictures and the same language files,
+   5.5.3 skipped whole text lines (see "Tesseract version" below).
 2. If it is not on PATH, set `GOVSHIELD_TESSERACT_CMD` to `tesseract.exe`.
 3. `pip install -r requirements-dev.txt`, then `python tests/test_ocr.py`.
 
@@ -146,4 +197,11 @@ and use De-mask response.
 - Phone numbers other than Egyptian mobiles (010/011/012/015) are never tokenised: they stay black boxes.
 - Tokens are drawn so that people and AI models can read them, but a model can still misread a token; the restore
   step leaves unknown tokens untouched.
-- The tests use synthetic images drawn by code, not real scans.
+- Phone photos of crowded, tilted or handwritten documents (an official decision with a name table, a stamp and a
+  handwritten signature, shot with a phone) are the weak case. On one such photo (935x1280) the page was either refused
+  ("took too long to verify" / "an original value is still readable") or came back with large `[[HIDDEN]]` boxes over
+  the header and the signature and overlapping tokens in a tight name table: safe, but of little use to the AI.
+  This is outside the scope in `docs/SCOPE.md` (handwriting, heavily distorted pictures). A text-first path for
+  images (send the recognised text with tokens instead of a redrawn picture) is not built.
+- Faces, signatures and photos on cards are not detected (see `docs/THREAT_MODEL.md`).
+- The tests and `tools/ocr_eval.py` use synthetic images drawn by code, not real scans.
