@@ -54,6 +54,33 @@ def _check_dependency(dep):
         raise ModelPinError(f"{dep!r} in the cache is not the pinned commit")
 
 
+def _as_token_dict(special_tokens):
+    """transformers 5 saves tokenizer_config 'extra_special_tokens' as a list; transformers 4 wants a name->token dict."""
+    if isinstance(special_tokens, (list, tuple)):
+        return {"extra_special_token_%d" % i: tok for i, tok in enumerate(special_tokens)}
+    return special_tokens
+
+
+def _compat_extra_special_tokens():
+    """The pinned GLiNER model was saved with transformers 5, the packaged app runs transformers 4.x.
+    Reading that list the old way raises (AttributeError: 'list' object has no attribute 'keys'), and the
+    pipeline then blocks every request. Make the old reader accept the list. Does nothing on transformers 5."""
+    import transformers
+    if int(transformers.__version__.split(".")[0]) >= 5:
+        return
+    from transformers import tokenization_utils_base as base
+    cls = base.PreTrainedTokenizerBase
+    orig = cls._set_model_specific_special_tokens
+    if getattr(orig, "_govshield_compat", False):
+        return
+
+    def fixed(self, special_tokens):
+        return orig(self, _as_token_dict(special_tokens))
+
+    fixed._govshield_compat = True
+    cls._set_model_specific_special_tokens = fixed
+
+
 def _load(model_name):
     if not _offline():
         raise ModelPinError("GLiNER runs offline from the pinned local cache only (GOVSHIELD_OFFLINE must not be 0)")
@@ -70,6 +97,7 @@ def _load(model_name):
         raise ModelPinError(f"{model_name!r}: gliner_config.json is missing or unreadable") from None
     if isinstance(dep, str) and "/" in dep and not os.path.isdir(dep):
         _check_dependency(dep)
+    _compat_extra_special_tokens()
     from gliner import GLiNER
     return GLiNER.from_pretrained(path, local_files_only=True)
 
