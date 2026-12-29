@@ -81,12 +81,16 @@ class TableSchema:
     def aliases(self) -> list[str]:
         return list(self._by_alias)
 
-    def public_view(self) -> dict[str, dict]:
+    def public_view(self, include_ids: bool = False) -> dict[str, dict]:
         """The only description of the table an external LLM is allowed to receive:
-        alias -> {"kind": ..., "label": ...}. No id/secret columns, no values."""
+        alias -> {"kind": ..., "label": ...}. No secret columns, no values. id columns are left out too, unless
+        include_ids: advanced mode lists them by alias and kind only (never a label), so tables can be joined on them."""
         out = {}
         for a, c in self._by_alias.items():
-            if c.kind in BLOCKED_KINDS:
+            if c.kind == ColumnKind.SECRET or (c.kind in BLOCKED_KINDS and not include_ids):
+                continue
+            if c.kind == ColumnKind.ID and include_ids:
+                out[a] = {"kind": c.kind.value}
                 continue
             out[a] = {"kind": c.kind.value, **({"label": c.label} if c.label else {})}
         return out

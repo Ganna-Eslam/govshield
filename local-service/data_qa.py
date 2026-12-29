@@ -404,7 +404,7 @@ def inspect_table(raw: bytes, filename: str, detect=None) -> dict:
 
 
 def ask_advanced(raw: bytes, filename: str, question: str, lang: str = "ar", *, sheet: int = 0,
-                 provider=None, detect=None, run=None, session: str = "") -> dict:
+                 provider=None, detect=None, run=None, session: str = "", extras: list | None = None) -> dict:
     """Advanced mode: the model writes pandas code from aliases and kinds only; it is checked and run here,
     in a separate process. The result stays on this computer (no group-size guard: it is the person's own data
     shown to the person). Any failure is {"status": "error", "code": ...}."""
@@ -412,8 +412,9 @@ def ask_advanced(raw: bytes, filename: str, question: str, lang: str = "ar", *, 
     lang = "ar" if lang == "ar" else "en"
     try:
         from govshield_data import TableSchema, gate_question
-        from govshield_data.code_agent import run_advanced
+        from govshield_data.code_agent import prefixed_schema, run_advanced
         from govshield_data.code_runner import run_code
+        from govshield_data.exports import REQUESTABLE, build_files
         from govshield_data.question_gate import GatedQuestion
         from govshield_data.table_load import table_load_bytes
         from classifier_adapter import check_table, hend_classify
@@ -430,6 +431,15 @@ def ask_advanced(raw: bytes, filename: str, question: str, lang: str = "ar", *, 
         gated = gate_question(question, detect)
         text, hidden = alias_values(gated.text, df, schema)
         gated = GatedQuestion(text, {**gated.replacements, **hidden})
+        other = []                                           # the other tables the person added: df2, df3, df4
+        for i, (xraw, xname) in enumerate((extras or [])[:3], start=2):
+            xt = table_load_bytes(xname or f"table{i}.csv", xraw)
+            check_table(xt.df)
+            xkinds = [hend_classify(c, xt.df[c].tolist()).value for c in xt.df.columns]
+            xs = prefixed_schema(TableSchema.from_columns(list(zip(xt.df.columns, xkinds))).with_safe_labels(detect), f"t{i}_")
+            xtext, xhidden = alias_values(gated.text, xt.df, xs)
+            gated = GatedQuestion(xtext, {**gated.replacements, **xhidden})
+            other.append((f"df{i}", xs, xt.df))
         prev, merged = [], {}
         for t in _turns(session)[-3:]:                       # earlier turns of this conversation (placeholder form)
             if any(k in gated.replacements and gated.replacements[k] != v for k, v in t["replacements"].items()):
@@ -437,10 +447,13 @@ def ask_advanced(raw: bytes, filename: str, question: str, lang: str = "ar", *, 
             prev.append({"question": t["question"], "code": t["code"]})
             merged.update(t["replacements"])
         gated = GatedQuestion(gated.text, {**merged, **gated.replacements})
-        res = run_advanced(gated, schema, df, provider, run=run or run_code, history=prev)
+        res = run_advanced(gated, schema, df, provider, run=run or run_code, history=prev, extras=other)
         _remember(session, {"question": gated.text, "code": res.code, "replacements": dict(gated.replacements)})
-        csv = "\n".join([",".join('"%s"' % str(x).replace('"', '""') for x in res.columns)] +
-                        [",".join('"%s"' % ("" if v is None else str(v).replace('"', '""')) for v in r) for r in res.rows])
+        out_cols, out_rows = res.columns, res.rows
+        if not out_cols and res.charts:                       # dashboard only: the CSV carries the first chart's data
+            out_cols, out_rows = res.charts[0]["columns"], res.charts[0]["rows"]
+        csv = "\n".join([",".join('"%s"' % str(x).replace('"', '""') for x in out_cols)] +
+                        [",".join('"%s"' % ("" if v is None else str(v).replace('"', '""')) for v in r) for r in out_rows])
         ar = lang == "ar"
         notices = [("الوضع المتقدم: الكود اتنفّذ على جهازك والنتيجة بتظهر عندك بس، من غير حارس الحد الأدنى للصفوف."
                     if ar else "Advanced mode: the code ran on your computer and the result stays here, without the minimum-group guard.")]
@@ -451,6 +464,9 @@ def ask_advanced(raw: bytes, filename: str, question: str, lang: str = "ar", *, 
             "columns": res.columns, "rows": res.rows, "code": res.code, "attempts": res.attempts,
             "panels": [{**p, "notices": []} for p in res.charts],
             "csv_b64": base64.b64encode(csv.encode("utf-8-sig")).decode("ascii"), "filename": "advanced_result.csv",
+            "files": build_files(res.title, res.columns, res.rows, res.charts, res.report, res.style),
+            "style": res.style,
+            "output": res.output if res.output in REQUESTABLE else "", "title": res.title, "report": res.report,
             "question_sent": gated.text, "unsure_columns": [],
             "table": {"rows": int(table.n_rows), "columns": int(table.n_cols)},
         }

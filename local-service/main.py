@@ -308,6 +308,9 @@ async def data_inspect(file: UploadFile = File(...), x_govshield_token: str | No
 @app.post("/api/v1/data/ask")
 async def data_ask(
     file: UploadFile = File(...),
+    file2: UploadFile | None = File(None),
+    file3: UploadFile | None = File(None),
+    file4: UploadFile | None = File(None),
     question: str = Form(..., min_length=1, max_length=1000),
     lang: str = Form("ar"),
     sheet: int = Form(0, ge=0, le=50),
@@ -327,8 +330,12 @@ async def data_ask(
         return {"status": "error", "code": "ENGINE_MISSING", "message": "The table engine is not installed.",
                 "detail": type(exc).__name__}
     if advanced:
+        extras = []
+        for i, f in enumerate((file2, file3, file4), start=2):
+            if f is not None:
+                extras.append((await f.read(), f.filename or f"table{i}.csv"))
         return await run_in_threadpool(data_qa.ask_advanced, raw, file.filename or "table.csv", question, lang,
-                                       sheet=sheet, session=session)
+                                       sheet=sheet, session=session, extras=extras)
     return await run_in_threadpool(data_qa.ask_table, raw, file.filename or "table.csv", question, lang,
                                    sheet=sheet, min_group=min_group)
 

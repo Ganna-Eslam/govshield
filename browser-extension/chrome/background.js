@@ -509,6 +509,16 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     }
     const form = new FormData();
     form.append("file", new Blob([b64ToBytes(msg.b64)]), typeof msg.name === "string" ? msg.name : "table.csv");
+    if (Array.isArray(msg.extra)) {                      // more tables to combine with the first (at most 3)
+      let total = msg.b64.length;
+      for (const x of msg.extra.slice(0, 3)) {
+        if (!x || typeof x.b64 !== "string" || !x.b64) continue;
+        total += x.b64.length;
+        if (total > MAX_FILE_B64 * 2) { sendResponse({ error: "the tables are too large (limit 5 MB each)" }); return; }
+        form.append("file" + (form.getAll("file2").length ? (form.getAll("file3").length ? "4" : "3") : "2"),
+                    new Blob([b64ToBytes(x.b64)]), typeof x.name === "string" ? x.name : "table.csv");
+      }
+    }
     form.append("question", msg.question);
     form.append("lang", msg.lang === "en" ? "en" : "ar");
     if (msg.advanced === true) form.append("advanced", "true");

@@ -110,3 +110,15 @@ def test_chart_and_panels_come_back_as_small_tables():
 def test_bad_chart_kind_is_ignored_not_an_error():
     out = run_code("result = df\nchart = 'bubble'", _df())
     assert out["ok"] and out["charts"] == []
+
+
+def test_panels_put_in_result_are_charts_not_a_text_column():
+    src = ("g = df.groupby('col_1')['col_2'].mean().reset_index()\n"
+           "result = [{'title': 'a', 'chart': 'bar', 'data': g}, {'title': 'b', 'chart': 'pie', 'data': g}]")
+    out = run_code(src, _df())
+    assert out["ok"] and out["columns"] == [] and out["rows"] == [] and len(out["charts"]) == 2
+
+
+def test_list_of_records_becomes_real_columns():
+    out = run_code("result = [{'a': 1, 'b': 2}, {'a': 3, 'b': 4}]", _df())
+    assert out["ok"] and out["columns"] == ["a", "b"] and out["rows"] == [["1", "2"], ["3", "4"]]

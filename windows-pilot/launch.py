@@ -118,6 +118,22 @@ def report_ready(server, stop):
             return
 
 
+CODE_CHILD_FLAG = '--govshield-code-child'
+
+
+def run_code_child(args):
+    """Table agent: this exe doubles as the isolated Python process that runs the checked pandas code.
+    Only the app's own _code_child.py, inside the app folder, is ever run; nothing else is imported here."""
+    import runpy
+    app_root = (Path(sys.executable).resolve().parent / 'app').resolve()
+    runner = Path(args[0]).resolve() if len(args) == 4 else None
+    if runner is None or runner.name != '_code_child.py' or app_root not in runner.parents or not runner.is_file():
+        return 2
+    sys.argv = [str(runner)] + list(args[1:])
+    runpy.run_path(str(runner), run_name='__main__')
+    return 0
+
+
 def main():
     if not getattr(sys, 'frozen', False):
         raise RuntimeError('Run BUILD_WINDOWS.bat, then run GovShield.exe from the built folder.')
@@ -187,6 +203,8 @@ def main():
 
 
 if __name__ == '__main__':
+    if len(sys.argv) > 1 and sys.argv[1] == CODE_CHILD_FLAG:
+        raise SystemExit(run_code_child(sys.argv[2:]))
     try:
         raise SystemExit(main())
     except KeyboardInterrupt:
