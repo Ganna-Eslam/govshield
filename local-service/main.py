@@ -293,6 +293,18 @@ def data_llm_key(req: LlmKeyRequest, x_govshield_token: str | None = Header(defa
     return {"status": "saved"}
 
 
+@app.post("/api/v1/data/inspect")
+async def data_inspect(file: UploadFile = File(...), x_govshield_token: str | None = Header(default=None)):
+    """Does this table hold sensitive data? Answers a flag and counts only."""
+    check_token(x_govshield_token)
+    raw = await file.read()
+    try:
+        import data_qa
+    except Exception:
+        return {"status": "ok", "sensitive": True, "unknown": True}
+    return await run_in_threadpool(data_qa.inspect_table, raw, file.filename or "table.csv")
+
+
 @app.post("/api/v1/data/ask")
 async def data_ask(
     file: UploadFile = File(...),
@@ -300,6 +312,8 @@ async def data_ask(
     lang: str = Form("ar"),
     sheet: int = Form(0, ge=0, le=50),
     min_group: int = Form(5, ge=2, le=50),
+    advanced: bool = Form(False),
+    session: str = Form("", max_length=64),
     x_govshield_token: str | None = Header(default=None),
 ):
     """A question about one table (CSV/XLSX). The rows stay on this computer; an external LLM only
@@ -312,6 +326,9 @@ async def data_ask(
     except Exception as exc:                 # pandas or the engine files missing: closed-fail
         return {"status": "error", "code": "ENGINE_MISSING", "message": "The table engine is not installed.",
                 "detail": type(exc).__name__}
+    if advanced:
+        return await run_in_threadpool(data_qa.ask_advanced, raw, file.filename or "table.csv", question, lang,
+                                       sheet=sheet, session=session)
     return await run_in_threadpool(data_qa.ask_table, raw, file.filename or "table.csv", question, lang,
                                    sheet=sheet, min_group=min_group)
 

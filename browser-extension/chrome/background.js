@@ -469,6 +469,25 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   return true;
 });
 
+// The launcher on a chat page asks whether a table the person just attached is sensitive. It gets a flag and
+// counts back, never any content, and only the chat sites may ask.
+chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
+  if (!msg || msg.type !== "govshield.inspectTable") return;
+  let host = "";
+  try { host = new URL(sender && sender.url || "").hostname; } catch (e) { /* none */ }
+  if (!sender || sender.id !== chrome.runtime.id || !sender.tab || !AGENT_HOSTS.has(host)
+      || typeof msg.b64 !== "string" || !msg.b64 || msg.b64.length > MAX_FILE_B64) {
+    sendResponse({ error: "not allowed" });
+    return;
+  }
+  const form = new FormData();
+  form.append("file", new Blob([b64ToBytes(msg.b64)]), typeof msg.name === "string" ? msg.name.slice(0, 120) : "table.csv");
+  dataCall("inspect", { method: "POST", body: form }).then((r) => {
+    sendResponse({ result: { sensitive: !!(r && r.sensitive), rows: Number(r && r.rows) || 0, columns: Number(r && r.columns) || 0 } });
+  }, (e) => sendResponse({ result: { sensitive: true, unknown: true } }));   // cannot tell: treat as sensitive
+  return true;
+});
+
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   if (!msg || typeof msg.type !== "string" || msg.type.indexOf("govshield.data") !== 0) return;
   if (!fromAgentPage(sender)) { sendResponse({ error: "not allowed" }); return; }
@@ -492,6 +511,8 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     form.append("file", new Blob([b64ToBytes(msg.b64)]), typeof msg.name === "string" ? msg.name : "table.csv");
     form.append("question", msg.question);
     form.append("lang", msg.lang === "en" ? "en" : "ar");
+    if (msg.advanced === true) form.append("advanced", "true");
+    if (typeof msg.session === "string") form.append("session", msg.session.slice(0, 64));
     form.append("min_group", String(Math.max(2, Math.min(50, parseInt(msg.minGroup, 10) || 5))));
     form.append("sheet", String(Number.isInteger(msg.sheet) && msg.sheet >= 0 ? msg.sheet : 0));
     job = dataCall("ask", { method: "POST", body: form });

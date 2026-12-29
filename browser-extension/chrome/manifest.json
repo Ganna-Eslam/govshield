@@ -44,6 +44,18 @@
     },
     {
       "matches": [
+        "https://chatgpt.com/*",
+        "https://gemini.google.com/*",
+        "https://claude.ai/*"
+      ],
+      "js": [
+        "agent-launcher.js"
+      ],
+      "run_at": "document_start",
+      "all_frames": false
+    },
+    {
+      "matches": [
         "https://claude.ai/*",
         "https://gemini.google.com/*",
         "https://copilot.microsoft.com/*",
@@ -73,18 +85,6 @@
         "claude-chat.js"
       ],
       "run_at": "document_idle"
-    },
-    {
-      "matches": [
-        "https://chatgpt.com/*",
-        "https://gemini.google.com/*",
-        "https://claude.ai/*"
-      ],
-      "js": [
-        "agent-launcher.js"
-      ],
-      "run_at": "document_idle",
-      "all_frames": false
     }
   ],
   "minimum_chrome_version": "111",

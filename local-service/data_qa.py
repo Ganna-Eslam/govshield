@@ -31,6 +31,9 @@ DEFAULT_MODELS = {"anthropic": DEFAULT_MODEL, "groq": "openai/gpt-oss-120b"}
 GROQ_BASE = "https://api.groq.com/openai/v1"
 PROVIDERS = ("groq", "anthropic")
 MAX_GUARDS = 50
+MAX_SESSIONS = 20
+MAX_TURNS = 4
+_SESSIONS: "OrderedDict[str, list]" = OrderedDict()
 _GUARDS: "OrderedDict[str, object]" = OrderedDict()
 _LOCK = threading.Lock()
 
@@ -109,6 +112,7 @@ class AuditedProvider:
 
     def __init__(self, inner, name: str, model: str, data_dir: Path | None = None):
         self._inner, self._name, self._model, self._dir = inner, name, model, data_dir
+        self._calls: list[tuple[str, str]] = []
 
     def __repr__(self) -> str:
         return f"AuditedProvider({self._name}, {self._model})"
@@ -119,8 +123,12 @@ class AuditedProvider:
         try:
             folder = self._dir or _data_dir()
             folder.mkdir(parents=True, exist_ok=True)
+            self._calls.append((system, user))
+            n = len(self._calls)
             doc = {"time": time.strftime("%Y-%m-%d %H:%M:%S"), "provider": self._name, "model": self._model,
-                   "system": system, "user": user, "plan_schema": schema}
+                   "system": system if n == 1 else "\n\n=====\n\n".join(dict.fromkeys(c[0] for c in self._calls)),
+                   "user": user if n == 1 else "\n\n".join("--- call %d ---\n%s" % (i, u) for i, (_, u) in enumerate(self._calls, 1)),
+                   "plan_schema": schema}
             tmp = folder / "last_llm_request.json.tmp"
             tmp.write_text(json.dumps(doc, ensure_ascii=False, indent=2), encoding="utf-8")
             tmp.replace(folder / "last_llm_request.json")
@@ -160,6 +168,7 @@ _MESSAGES = {
     "PLAN_REJECTED": ("الخطة المقترحة غير مسموحة وتم رفضها.", "The proposed plan is not allowed and was rejected."),
     "DIFFERENCING": ("تم منع السؤال لأنه مع أسئلة سابقة قد يكشف مجموعة صغيرة.", "Blocked: together with earlier questions it could reveal a small group."),
     "TOO_MANY_QUERIES": ("وصلت للحد الأقصى من الأسئلة في هذه الجلسة.", "You reached the question limit for this session."),
+    "ADVANCED_FAILED": ("الوضع المتقدم ماقدرش يطلّع كود شغّال بعد كذا محاولة.", "Advanced mode could not produce working code after several attempts."),
     "LLM": ("تعذّر الاتصال بخدمة الذكاء الاصطناعي.", "The AI service could not be reached."),
     "ERROR": ("حدث خطأ، تم إيقاف العملية.", "An error occurred; the request was stopped."),
 }
@@ -184,6 +193,8 @@ def _classify_error(exc: Exception, lang: str) -> dict:
         return _error("TOO_MANY_QUERIES" if exc.code == "TOO_MANY_QUERIES" else "DIFFERENCING", lang)
     if isinstance(exc, QuestionBlocked):
         return _error("QUESTION_BLOCKED", lang, exc.code)
+    if type(exc).__name__ == "AdvancedFailed":
+        return _error("ADVANCED_FAILED", lang, exc.code)
     if isinstance(exc, PlanDeclined):
         return _error("DECLINED", lang)
     if isinstance(exc, PlanRejected):
@@ -227,6 +238,7 @@ def _guard_for(df, min_group: int = 5):
 def reset_guards() -> None:
     with _LOCK:
         _GUARDS.clear()
+        _SESSIONS.clear()
 
 
 def _col(schema, alias: str) -> str:
@@ -342,6 +354,108 @@ def _table_answer(planned, schema, df, table, filename: str, lang: str) -> dict:
         "unsure_columns": [],
         "table": {"rows": int(table.n_rows), "columns": int(table.n_cols)},
     }
+
+
+def _turns(session: str) -> list:
+    if not session:
+        return []
+    with _LOCK:
+        return list(_SESSIONS.get(session, []))
+
+
+def _remember(session: str, turn: dict) -> None:
+    if not session:
+        return
+    with _LOCK:
+        _SESSIONS.setdefault(session, []).append(turn)
+        _SESSIONS[session] = _SESSIONS[session][-MAX_TURNS:]
+        _SESSIONS.move_to_end(session)
+        while len(_SESSIONS) > MAX_SESSIONS:
+            _SESSIONS.popitem(last=False)
+
+
+def inspect_table(raw: bytes, filename: str, detect=None) -> dict:
+    """Is this table sensitive? Used by the chat pages to decide whether to open the assistant for it. Looks at
+    column kinds and at a sample of each column with detect(). Answers counts and a flag, never a value.
+    If it cannot tell, it says sensitive (closed-fail)."""
+    try:
+        from govshield_data.table_load import table_load_bytes
+        from classifier_adapter import SecretInTable, check_table, hend_classify
+        if detect is None:
+            from _detect import safe_detect as detect
+        table = table_load_bytes(filename or "table.csv", raw)
+        df = table.df
+        secret = False
+        try:
+            check_table(df)
+        except SecretInTable:
+            secret = True
+        flagged = 0
+        for col in df.columns:
+            values = df[col].tolist()
+            kind = hend_classify(col, values).value
+            cells = [str(v) for v in values[:40] if v is not None and str(v).strip() and str(v) != "nan"]
+            hit = kind in ("id", "secret") or bool(cells and detect("\n".join(cells)))
+            flagged += 1 if hit else 0
+        return {"status": "ok", "sensitive": bool(secret or flagged), "flagged_columns": int(flagged),
+                "rows": int(table.n_rows), "columns": int(table.n_cols), "secret": secret}
+    except Exception:
+        return {"status": "ok", "sensitive": True, "unknown": True}
+
+
+def ask_advanced(raw: bytes, filename: str, question: str, lang: str = "ar", *, sheet: int = 0,
+                 provider=None, detect=None, run=None, session: str = "") -> dict:
+    """Advanced mode: the model writes pandas code from aliases and kinds only; it is checked and run here,
+    in a separate process. The result stays on this computer (no group-size guard: it is the person's own data
+    shown to the person). Any failure is {"status": "error", "code": ...}."""
+    import base64
+    lang = "ar" if lang == "ar" else "en"
+    try:
+        from govshield_data import TableSchema, gate_question
+        from govshield_data.code_agent import run_advanced
+        from govshield_data.code_runner import run_code
+        from govshield_data.question_gate import GatedQuestion
+        from govshield_data.table_load import table_load_bytes
+        from classifier_adapter import check_table, hend_classify
+        from value_aliases import alias_values
+        if detect is None:
+            from _detect import safe_detect as detect
+        if provider is None:
+            provider = make_provider()
+        table = table_load_bytes(filename or "table.csv", raw, sheet_index=sheet)
+        df = table.df
+        check_table(df)
+        kinds = [hend_classify(c, df[c].tolist()).value for c in df.columns]
+        schema = TableSchema.from_columns(list(zip(df.columns, kinds))).with_safe_labels(detect)
+        gated = gate_question(question, detect)
+        text, hidden = alias_values(gated.text, df, schema)
+        gated = GatedQuestion(text, {**gated.replacements, **hidden})
+        prev, merged = [], {}
+        for t in _turns(session)[-3:]:                       # earlier turns of this conversation (placeholder form)
+            if any(k in gated.replacements and gated.replacements[k] != v for k, v in t["replacements"].items()):
+                continue                                     # same placeholder, another value: do not mix them
+            prev.append({"question": t["question"], "code": t["code"]})
+            merged.update(t["replacements"])
+        gated = GatedQuestion(gated.text, {**merged, **gated.replacements})
+        res = run_advanced(gated, schema, df, provider, run=run or run_code, history=prev)
+        _remember(session, {"question": gated.text, "code": res.code, "replacements": dict(gated.replacements)})
+        csv = "\n".join([",".join('"%s"' % str(x).replace('"', '""') for x in res.columns)] +
+                        [",".join('"%s"' % ("" if v is None else str(v).replace('"', '""')) for v in r) for r in res.rows])
+        ar = lang == "ar"
+        notices = [("الوضع المتقدم: الكود اتنفّذ على جهازك والنتيجة بتظهر عندك بس، من غير حارس الحد الأدنى للصفوف."
+                    if ar else "Advanced mode: the code ran on your computer and the result stays here, without the minimum-group guard.")]
+        if res.truncated:
+            notices.append("اتعرض أول 1000 صف بس." if ar else "Only the first 1000 rows are shown.")
+        return {
+            "status": "ok", "kind": "code", "plan": res.steps, "notices": notices,
+            "columns": res.columns, "rows": res.rows, "code": res.code, "attempts": res.attempts,
+            "panels": [{**p, "notices": []} for p in res.charts],
+            "csv_b64": base64.b64encode(csv.encode("utf-8-sig")).decode("ascii"), "filename": "advanced_result.csv",
+            "question_sent": gated.text, "unsure_columns": [],
+            "table": {"rows": int(table.n_rows), "columns": int(table.n_cols)},
+        }
+    except Exception as exc:
+        return _classify_error(exc, lang)
 
 
 def ask_table(raw: bytes, filename: str, question: str, lang: str = "ar", *, sheet: int = 0,

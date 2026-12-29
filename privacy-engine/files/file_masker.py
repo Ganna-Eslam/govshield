@@ -16,7 +16,7 @@ for _sub in ("detection", "masking", "validation", "policy"):
     sys.path.insert(0, os.path.join(_base, _sub))
 
 from base import Detection          # noqa: E402
-from detect import detect, norm_ar  # noqa: E402
+from detect import detect, norm_ar, rules_only  # noqa: E402
 from egypt_detectors import find_address_spans  # noqa: E402
 from validate import validate       # noqa: E402
 from canonical import canonical     # noqa: E402
@@ -27,7 +27,7 @@ TOKEN_RE = re.compile(r"\[\[[A-Z][A-Z_]*_[0-9A-F]{1,64}\]\]")
 NULLISH = {"", "-", "--", "n/a", "na", "null", "none", "nan", "لا يوجد", "لايوجد"}
 _OCR_EXTS = {".png", ".jpg", ".jpeg", ".bmp", ".tif", ".tiff", ".pdf"}
 VALID_TYPES = {"PERSON", "NID", "PHONE", "EMAIL", "CARD", "IBAN",
-               "ADDRESS", "PASSWORD", "CARD_CVV", "CARD_EXPIRY", "DOB", "SKIP"}
+               "ADDRESS", "PASSWORD", "CARD_CVV", "CARD_EXPIRY", "DOB", "SALARY", "BUDGET", "SKIP"}
 
 
 # ---------------------------------------------------------------- headers
@@ -61,6 +61,13 @@ _RULES_RAW = [
     ("PHONE", ["phone", "mobile", "tel", "telephone", "cell", "whatsapp", "تليفون",
                "هاتف", "موبايل", "موبيل", "جوال", "محمول", "واتساب"]),
     ("ADDRESS", ["address", "addr", "عنوان", "محل اقامة", "محل سكن", "اقامة"]),
+    # money columns: the header says what the numbers are, so they are masked as that (not guessed as an address).
+    # They come before PERSON so "راتب الموظف" is a salary column, not a person column.
+    ("SALARY", ["salary", "salaries", "wage", "wages", "payroll", "income", "compensation",
+                "راتب", "رواتب", "مرتب", "مرتبات", "اجر", "اجور", "دخل"]),
+    ("BUDGET", ["budget", "budgets", "revenue", "revenues", "expense", "expenses", "expenditure", "cost", "costs",
+                "spending", "profit", "amount", "amounts", "ميزانيه", "ميزانيات", "مصروفات", "مصاريف", "ايرادات",
+                "تكلفه", "تكاليف", "ارباح", "مبلغ", "مبالغ"]),
     ("PERSON", ["name", "fullname", "full name", "first name", "last name", "firstname",
                 "lastname", "surname", "username", "user name", "اسم", "عميل", "موظف",
                 "مواطن", "مريض"]),
@@ -213,10 +220,18 @@ def _to_text(v):
     return None  # dates etc. are left untouched
 
 
+# A cell that is only a number ("7013", "12,500.50", "15%"): the model recognizers (GLiNER) guess "address" on such
+# a bare value. The rule-based recognizers (phone, national ID, card, IBAN, ...) still look at it.
+_NUMERIC_CELL = re.compile(r"[+\-]?\s*\d[\d\s.,\u066c\u066b'%]*")
+
+
 @functools.lru_cache(maxsize=8192)
 def _free_text_dets(text):
     """Detections for one piece of text. They depend only on the text, so a value that repeats in a
     table (a department, a job title) is analysed once: the NER models are slow on a CPU."""
+    if _NUMERIC_CELL.fullmatch(text.strip()):
+        with rules_only():
+            return tuple(_resolve(detect(text) + find_addresses(text), text))
     return tuple(_resolve(detect(text) + find_addresses(text), text))
 
 
@@ -505,7 +520,24 @@ def _leak_in(data, name, needles):
     # 48200 can appear inside one by chance. A token is not a leak: look only at what is
     # left once the tokens are taken out.
     views = [TOKEN_RE.sub("\x00", v) for v in views]
+    # purely numeric originals (a salary, a budget) are short and common: match them only as
+    # a whole run of digits, never inside a longer one (1500000), and never inside styling parts or
+    # drawing coordinates (theme gradients, EMU offsets). Real cell values live in the other
+    # parts; text typed inside a drawing sits in <a:t> and is still checked.
+    lname = name.lower()
+    styling = lname.startswith(("xl/theme/", "xl/styles", "ppt/theme/", "word/theme/", "word/styles"))
+    drawing = lname.startswith(("xl/drawings/", "ppt/drawings/", "word/drawings/"))
+    num_views = views
+    if drawing:
+        num_views = [" ".join(re.findall(r"<a:t>(.*?)</a:t>", v, re.S)) for v in views]
     for value, token in needles.items():
+        if re.fullmatch(r"[\d.,\s]+", value):
+            if styling:
+                continue
+            pat = re.compile(r"(?<!\d)" + re.escape(value) + r"(?!\d)")
+            if any(pat.search(v) for v in num_views):
+                return token
+            continue
         if any(value in v for v in views):
             return token
     return None
