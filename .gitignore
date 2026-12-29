@@ -34,3 +34,4 @@ tests/dataset/
 govshield_data/
 engine-data/
 __pycache__/
+govshield/
