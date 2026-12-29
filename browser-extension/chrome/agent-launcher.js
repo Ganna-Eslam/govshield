@@ -10,6 +10,10 @@
   const SRC = chrome.runtime.getURL("agent.html?embed=1");
   const ORIGIN = new URL(SRC).origin;
   let host = null, root = null, panel = null, frame = null, note = null, ready = false, timer = 0;
+  let pending = null;                  // a sensitive table waiting for the panel to be ready
+  const seen = new Map();              // name+size -> time, so the masked copy guard.js re-sends is ignored
+  const TABLE = /\.(csv|xlsx)$/i;
+  const MAX_BYTES = 5 * 1024 * 1024;
 
   function popup() {
     try { chrome.runtime.sendMessage({ type: "govshield.openAgent" }, () => { void chrome.runtime.lastError; }); } catch (e) { /* ignore */ }
@@ -78,8 +82,53 @@
 
   window.addEventListener("message", (ev) => {
     if (ev.origin !== ORIGIN || !ev.data || ev.data.govshieldAgent !== "ready") return;
-    if (frame && ev.source === frame.contentWindow) { ready = true; clearTimeout(timer); note.classList.remove("show"); }
+    if (frame && ev.source === frame.contentWindow) { ready = true; clearTimeout(timer); note.classList.remove("show"); flush(); }
   });
+
+  // ---- a table attached to the chat: if it holds sensitive data, open the assistant with the original in it.
+  // This listens first (before guard.js swaps the file for its masked copy) and only observes: the chat still
+  // gets the masked copy exactly as before.
+  function toB64(u8) {
+    let s = "";
+    for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000));
+    return btoa(s);
+  }
+
+  function flush() {
+    if (!pending || !frame || !ready) return;
+    const f = pending;
+    pending = null;
+    f.arrayBuffer().then((buf) => {
+      frame.contentWindow.postMessage({ govshieldFile: { name: f.name, buf }, fromChat: true }, ORIGIN, [buf]);
+    }, () => { /* the assistant can still be used by hand */ });
+  }
+
+  async function inspect(f) {
+    if (!TABLE.test(f.name || "") || f.size === 0 || f.size > MAX_BYTES) return;
+    const key = f.name + ":" + f.size, now = Date.now();
+    if (seen.has(key) && now - seen.get(key) < 60000) return;
+    seen.set(key, now);
+    try {
+      const buf = new Uint8Array(await f.arrayBuffer());
+      chrome.runtime.sendMessage({ type: "govshield.inspectTable", name: f.name, b64: toB64(buf) }, (reply) => {
+        if (chrome.runtime.lastError || !reply || reply.error || !reply.result || !reply.result.sensitive) return;
+        pending = f;
+        if (!panel) { const wait = setInterval(() => { if (panel) { clearInterval(wait); open(); flush(); } }, 200); setTimeout(() => clearInterval(wait), 8000); }
+        else { open(); flush(); }
+      });
+    } catch (e) { /* observing only: never get in the upload's way */ }
+  }
+
+  function sniff(list) {
+    try { Array.from(list || []).forEach((f) => { inspect(f); }); } catch (e) { /* ignore */ }
+  }
+
+  window.addEventListener("change", (e) => {
+    const t = e.target;
+    if (t instanceof HTMLInputElement && t.type === "file" && t.files && t.files.length) sniff(Array.from(t.files));
+  }, true);
+  window.addEventListener("drop", (e) => { if (e.dataTransfer && e.dataTransfer.files) sniff(Array.from(e.dataTransfer.files)); }, true);
+  window.addEventListener("paste", (e) => { if (e.clipboardData && e.clipboardData.files) sniff(Array.from(e.clipboardData.files)); }, true);
 
   function start() {
     if (!document.body) { setTimeout(start, 300); return; }

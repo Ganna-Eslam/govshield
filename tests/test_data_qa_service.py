@@ -240,3 +240,56 @@ def test_lower_min_group_shows_a_small_result_and_default_still_hides_it():
     shown = data_qa.ask_table(tiny, "b.csv", "total budget", "en", provider=MockLLM([plan]), detect=fake_detect, min_group=2)
     assert shown["status"] == "ok" and shown["rows"] and "350" in str(shown["rows"][0])
     assert data_qa._clamp_group(1) == 2 and data_qa._clamp_group("x") == 5 and data_qa._clamp_group(999) == 50
+
+
+def _advanced_llm(code):
+    def respond(system, user, schema):
+        return {"steps": ["group"]} if system.startswith("You plan") else {"code": code}
+    return MockLLM(respond)
+
+
+def test_advanced_mode_runs_model_code_locally():
+    import base64
+    llm = _advanced_llm("result = df.groupby('col_1')['col_2'].mean().reset_index()")
+    out = data_qa.ask_advanced(_csv(), "t.csv", "average salary per department", "en", provider=llm, detect=fake_detect)
+    assert out["status"] == "ok" and out["kind"] == "code" and len(out["rows"]) == 2, out
+    assert "groupby" in out["code"] and out["plan"] == ["group"]
+    assert b"HR" in base64.b64decode(out["csv_b64"])
+    assert "7345" not in str(llm.calls)                                     # no value reached the model
+
+
+def test_advanced_mode_refuses_dangerous_code_and_reports_a_code_only():
+    out = data_qa.ask_advanced(_csv(), "t.csv", "list files", "en",
+                               provider=_advanced_llm("import os\nresult = os.listdir('.')"), detect=fake_detect)
+    assert out["status"] == "error" and out["code"] == "ADVANCED_FAILED" and out["detail"] == "FORBIDDEN_IMPORT"
+
+
+def test_advanced_follow_up_gets_the_previous_code_and_charts_come_back():
+    import json
+    seen = []
+
+    def respond(system, user, schema):
+        if system.startswith("You plan"):
+            return {"steps": ["x"]}
+        seen.append(user)
+        return {"code": "result = df.groupby('col_1')['col_2'].mean().reset_index()\nchart = 'bar'"}
+
+    llm = MockLLM(respond)
+    first = data_qa.ask_advanced(_csv(), "t.csv", "average salary per department", "en", provider=llm,
+                                 detect=fake_detect, session="s1")
+    assert first["panels"][0]["chart"] == "bar" and len(first["panels"][0]["rows"]) == 2
+    data_qa.ask_advanced(_csv(), "t.csv", "now as a pie", "en", provider=llm, detect=fake_detect, session="s1")
+    assert "previous" not in json.loads(seen[0]) and json.loads(seen[1])["previous"][0]["question"] == "average salary per department"
+    data_qa.ask_advanced(_csv(), "t.csv", "another file", "en", provider=llm, detect=fake_detect, session="other")
+    assert "previous" not in json.loads(seen[2])
+
+
+def test_inspect_table_flags_sensitive_tables_without_returning_values():
+    sensitive = "name,phone,salary\nAhmed Ali,01012345678,5000\nMona Said,01198765432,6000\n".encode()
+    plain = "dept,salary\nA,100\nB,200\nC,300\n".encode()
+    out = data_qa.inspect_table(sensitive, "s.csv", detect=lambda t: [{"type": "PHONE"}] if "010" in t or "011" in t else [])
+    assert out["sensitive"] is True and out["flagged_columns"] >= 1 and "01012345678" not in str(out)
+    out = data_qa.inspect_table(plain, "p.csv", detect=lambda t: [])
+    assert out["sensitive"] is False and out["rows"] == 3 and out["columns"] == 2
+    broken = data_qa.inspect_table(b"\x00\x01 not a table", "x.xlsx", detect=lambda t: [])
+    assert broken["sensitive"] is True                                  # cannot tell: closed-fail

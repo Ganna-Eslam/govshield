@@ -1,5 +1,5 @@
-// Table assistant page. It only talks to background.js (which holds the service token); it never
-// builds HTML from the answer: everything is written with textContent.
+// Table assistant page: a chat about one table. It only talks to background.js (which holds the service token).
+// Nothing from an answer is ever turned into HTML: everything is written with textContent.
 (function () {
   const $ = (id) => document.getElementById(id);
   if (/[?&]embed=1\b/.test(location.search)) {
@@ -8,11 +8,18 @@
   }
   const MAX_BYTES = 5 * 1024 * 1024;
   const T = {
-    ready: "جاهز.", working: "بيشتغل... (ممكن ياخد دقيقة)", pickFile: "اختار الجدول الأول.", askFirst: "اكتب سؤالك.",
-    tooBig: "الجدول أكبر من 5 ميجا.", noRows: "مفيش نتيجة ظاهرة (يمكن اتخفت لحماية الخصوصية).",
-    unsure: "أعمدة النظام مش متأكد من نوعها (اتعاملت كنص): ", keySaved: "اتحفظ المفتاح.", keyBad: "المفتاح مش بالشكل الصح.",
-    fail: "تعذّر التنفيذ: ", rowsOut: "عدد الصفوف في الملف الناتج: ", noAudit: "لسه ما اتبعتش أي طلب للنموذج.", noPanel: "مفيش بيانات ظاهرة في الرسم ده.", dlPng: "تنزيل اللوحة (PNG)", dlSvg: "تنزيل (SVG)", download: "تنزيل الجدول الناتج (CSV)"
+    tooBig: "الجدول أكبر من 5 ميجا. جرّبي ملف أصغر.", badType: "الملف لازم يكون CSV أو Excel.",
+    working: "بحلّل جدولك...", still: "لسه بشتغل، الطلبات الكبيرة بتاخد شوية...",
+    fail: "تعذّر التنفيذ: ", noRows: "مفيش نتيجة ظاهرة للطلب ده.", noPanel: "مفيش بيانات ظاهرة في الرسم ده.",
+    dlPng: "تنزيل (PNG)", dlSvg: "تنزيل (SVG)", download: "تنزيل الجدول (CSV)", rows: " صف", cut: "اتعرض أول 1000 صف بس.",
+    how: "إزاي اتعمل ده؟", steps: "الخطوات", code: "الكود اللي اتنفّذ على جهازك", showTable: "عرض الجدول",
+    keyNeed: "عشان أشتغل محتاج مفتاح خدمة الذكاء الاصطناعي، مرة واحدة بس على الجهاز ده.", keySave: "حفظ المفتاح",
+    keyBad: "المفتاح مش بالشكل الصح.", keyOk: "اتحفظ المفتاح. اكتبي سؤالك تاني.", noAudit: "لسه ما اتبعتش أي طلب للنموذج.",
+    first: "الجدول جاهز. اسألي أي حاجة عنه 👇",
+    fromChat: "لقطت الجدول اللي حطيتيه في الشات، وفيه بيانات حساسة. الشات أخد نسخة مقنّعة بس، وأنا شغّال على الأصلي هنا على جهازك. اسألي 👇"
   };
+  const CHIPS_FIRST = ["لخّصي لي الجدول", "اعملي داشبورد", "أعلى 10 صفوف", "فيه قيم ناقصة؟"];
+  const CHIPS_NEXT = ["اعرضيها كرسم بياني", "رتّبيها من الأكبر للأصغر", "اعملي داشبورد", "ضيفي عمود نسبة مئوية"];
 
   function send(message) {
     return new Promise((resolve, reject) => {
@@ -32,18 +39,23 @@
     return btoa(bin);
   }
 
+  function el(tag, cls, text) {
+    const e = document.createElement(tag);
+    if (cls) e.className = cls;
+    if (text !== undefined) e.textContent = text;
+    return e;
+  }
+
   function fill(parent, rows, head) {
-    parent.textContent = "";
-    const table = document.createElement("table");
-    const thead = document.createElement("thead");
-    const hr = document.createElement("tr");
-    head.forEach((h) => { const th = document.createElement("th"); th.textContent = String(h); hr.appendChild(th); });
+    const table = el("table");
+    const thead = el("thead"), hr = el("tr");
+    head.forEach((h) => hr.appendChild(el("th", "", String(h))));
     thead.appendChild(hr);
     table.appendChild(thead);
-    const tbody = document.createElement("tbody");
+    const tbody = el("tbody");
     rows.forEach((r) => {
-      const tr = document.createElement("tr");
-      r.forEach((c) => { const td = document.createElement("td"); td.textContent = c === null ? "" : String(c); tr.appendChild(td); });
+      const tr = el("tr");
+      r.forEach((c) => tr.appendChild(el("td", "", c === null ? "" : String(c))));
       tbody.appendChild(tr);
     });
     table.appendChild(tbody);
@@ -51,25 +63,7 @@
   }
 
   function box(kind, text) {
-    const d = document.createElement("div");
-    d.className = "box " + kind;
-    d.textContent = text;
-    return d;
-  }
-
-  function show(data) {
-    $("out").hidden = false;
-    const plan = $("plan");
-    plan.textContent = "";
-    (data.plan || []).forEach((line) => { const li = document.createElement("li"); li.textContent = line; plan.appendChild(li); });
-    const notices = $("notices");
-    notices.textContent = "";
-    (data.notices || []).forEach((n) => notices.appendChild(box("warn", n)));
-    if (data.unsure_columns && data.unsure_columns.length) notices.appendChild(box("warn", T.unsure + data.unsure_columns.join(", ")));
-    if (data.kind === "table") { showTable(data); return; }
-    if (data.kind === "dashboard") { showDashboard(data); return; }
-    if (data.rows && data.rows.length) fill($("result"), data.rows, data.columns || []);
-    else { $("result").textContent = ""; $("result").appendChild(box("warn", T.noRows)); }
+    return el("div", "meta", text);
   }
 
   // ---- dashboard: every chart is drawn here from the protected rows; text only goes in as textContent.
@@ -79,6 +73,7 @@
   function svg(tag, attrs, text) {
     const e = document.createElementNS(NS, tag);
     Object.keys(attrs || {}).forEach((k) => e.setAttribute(k, String(attrs[k])));
+    if (tag === "svg") e.setAttribute("direction", "ltr");          // geometry is left-to-right even in an RTL page
     if (text !== undefined) e.textContent = text;
     return e;
   }
@@ -102,7 +97,7 @@
     pts.forEach((p, i) => {
       const y = i * rowH + 2, w = Math.max(2, (Math.abs(p.value) / max) * (W - labelW - 70));
       s.appendChild(svg("text", { x: labelW - 6, y: y + 16, "text-anchor": "end", "font-size": 11, fill: "#13233a" }, p.label.slice(0, 18)));
-      s.appendChild(svg("rect", { x: labelW, y: y + 3, width: w, height: rowH - 8, rx: 3, fill: COLORS[0] }));
+      s.appendChild(svg("rect", { x: labelW, y: y + 3, width: w, height: rowH - 8, rx: 3, fill: COLORS[0], "data-l": p.label, "data-v": p.value, style: "cursor:pointer" }));
       s.appendChild(svg("text", { x: labelW + w + 5, y: y + 16, "font-size": 11, fill: "#13233a" }, fmt(p.value)));
     });
     return s;
@@ -118,7 +113,7 @@
     const y = (v) => H - pad - ((v - lo) / span) * (H - 2 * pad);
     s.appendChild(svg("line", { x1: pad, y1: H - pad, x2: W - pad, y2: H - pad, stroke: "#c9d4e2" }));
     s.appendChild(svg("polyline", { points: pts.map((p, i) => x(i) + "," + y(p.value)).join(" "), fill: "none", stroke: COLORS[0], "stroke-width": 2.5 }));
-    pts.forEach((p, i) => s.appendChild(svg("circle", { cx: x(i), cy: y(p.value), r: 3, fill: COLORS[0] })));
+    pts.forEach((p, i) => s.appendChild(svg("circle", { cx: x(i), cy: y(p.value), r: 5, fill: COLORS[0], "data-l": p.label, "data-v": p.value, style: "cursor:pointer" })));
     s.appendChild(svg("text", { x: pad, y: H - 8, "font-size": 10, fill: "#4a5c75" }, pts[0].label.slice(0, 12)));
     s.appendChild(svg("text", { x: W - pad, y: H - 8, "font-size": 10, "text-anchor": "end", fill: "#4a5c75" }, pts[pts.length - 1].label.slice(0, 12)));
     s.appendChild(svg("text", { x: pad, y: 12, "font-size": 10, fill: "#4a5c75" }, fmt(hi)));
@@ -134,15 +129,15 @@
     let a0 = -Math.PI / 2;
     pts.forEach((p, i) => {
       const a1 = a0 + (p.value / total) * 2 * Math.PI;
-      if (pts.length === 1) s.appendChild(svg("circle", { cx, cy, r: R, fill: COLORS[0] }));
+      if (pts.length === 1) s.appendChild(svg("circle", { cx, cy, r: R, fill: COLORS[0], "data-l": p.label, "data-v": p.value, style: "cursor:pointer" }));
       else {
         const large = a1 - a0 > Math.PI ? 1 : 0;
         const d = `M${cx},${cy} L${cx + R * Math.cos(a0)},${cy + R * Math.sin(a0)} A${R},${R} 0 ${large} 1 ${cx + R * Math.cos(a1)},${cy + R * Math.sin(a1)} Z`;
-        s.appendChild(svg("path", { d, fill: COLORS[i % COLORS.length], stroke: "#fff", "stroke-width": 1 }));
+        s.appendChild(svg("path", { d, fill: COLORS[i % COLORS.length], stroke: "#fff", "stroke-width": 1, "data-l": p.label, "data-v": p.value, style: "cursor:pointer" }));
       }
       s.appendChild(svg("rect", { x: cx * 2 + 14, y: i * 20 + 6, width: 11, height: 11, rx: 2, fill: COLORS[i % COLORS.length] }));
       s.appendChild(svg("text", { x: cx * 2 + 32, y: i * 20 + 16, "font-size": 11, fill: "#13233a" },
-        p.label.slice(0, 20) + " · " + Math.round((p.value / total) * 100) + "%"));
+        p.label.slice(0, 20) + "  \u2066" + Math.round((p.value / total) * 100) + "%\u2069"));
       a0 = a1;
     });
     return s;
@@ -199,145 +194,317 @@
       g.drawImage(img, 0, 0, W, H);
       canvas.toBlob((b) => { if (b) saveBlob(b, "dashboard.png"); }, "image/png");
     };
-    img.onerror = () => { $("status").textContent = T.fail + "png"; };
+    img.onerror = () => { try { console.warn("png export failed"); } catch (e) { /* ignore */ } };
     img.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(xml);
   }
 
-  function showDashboard(data) {
-    const res = $("result");
-    res.textContent = "";
+  function showDashboard(data, into) {
+    const res = into;
     const items = [];
     const grid = document.createElement("div");
     grid.style.cssText = "display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:12px";
     (data.panels || []).forEach((p) => {
       const card = document.createElement("div");
-      card.style.cssText = "border:1px solid #c9d4e2;border-radius:10px;padding:10px 12px;background:#fff";
+      card.style.cssText = "border:1px solid #dbe3ee;border-radius:12px;padding:10px 12px;background:#fbfcff";
       const h = document.createElement("div");
-      h.style.cssText = "font-weight:650;margin-bottom:6px";
+      h.style.cssText = "font-weight:650;margin-bottom:6px;font-size:.92rem";
       h.textContent = p.title || "";
       card.appendChild(h);
       if (p.rows && p.rows.length) {
-        const draw = { kpi: chartKpi, bar: chartBar, line: chartLine, pie: chartPie }[p.chart] || chartBar;
-        try {
-          const ch = draw(p.rows, p.columns || []);
-          card.appendChild(ch);
-          items.push({ title: p.title || "", chart: ch });
-        } catch (e) { card.appendChild(box("err", T.fail + "chart")); }
+        const DRAW = { kpi: chartKpi, bar: chartBar, line: chartLine, pie: chartPie };
+        const st = { type: DRAW[p.chart] ? p.chart : "bar", sort: 0, sel: null };
+        const item = { title: p.title || "", chart: null };
+        const bar = document.createElement("div");
+        bar.style.cssText = "display:flex;gap:6px;flex-wrap:wrap;margin-bottom:6px";
+        const holder = document.createElement("div");
+        holder.style.position = "relative";
+        const tip = document.createElement("div");
+        tip.style.cssText = "position:absolute;pointer-events:none;background:#13233a;color:#fff;font-size:12px;padding:4px 8px;border-radius:6px;display:none;white-space:nowrap;z-index:5";
+        const rowsNow = () => {
+          const r = p.rows.slice();
+          if (st.sort) r.sort((x, y) => st.sort * (Number(x[1]) - Number(y[1])));
+          return r;
+        };
+        const redraw = () => {
+          holder.querySelectorAll("svg").forEach((n) => n.remove());
+          const rows = rowsNow();
+          let ch;
+          try { ch = DRAW[st.type](rows, p.columns || []); } catch (e) { ch = svg("svg", { viewBox: "0 0 10 10" }); }
+          holder.insertBefore(ch, tip);
+          item.chart = ch;
+          const total = rows.reduce((a, r) => a + (Number(r[1]) > 0 ? Number(r[1]) : 0), 0) || 1;
+          const marks = Array.from(ch.querySelectorAll("[data-l]"));
+          marks.forEach((m) => {
+            if (st.sel !== null) m.setAttribute("opacity", m.getAttribute("data-l") === st.sel ? "1" : "0.3");
+            m.addEventListener("mousemove", (ev) => {
+              const box0 = holder.getBoundingClientRect();
+              const v = Number(m.getAttribute("data-v"));
+              tip.textContent = m.getAttribute("data-l") + ": " + fmt(v) + (st.type === "pie" ? " (" + Math.round((v / total) * 100) + "%)" : "");
+              tip.style.display = "block";
+              tip.style.left = Math.max(0, ev.clientX - box0.left + 10) + "px";
+              tip.style.top = Math.max(0, ev.clientY - box0.top - 28) + "px";
+            });
+            m.addEventListener("mouseleave", () => { tip.style.display = "none"; });
+            m.addEventListener("click", () => {
+              st.sel = st.sel === m.getAttribute("data-l") ? null : m.getAttribute("data-l");
+              redraw();
+            });
+          });
+        };
+        const mk = (label, fn) => {
+          const b2 = document.createElement("button");
+          b2.type = "button";
+          b2.textContent = label;
+          b2.style.cssText = "padding:2px 10px;font-size:12px;border:1px solid #dbe3ee;background:#fff;color:#16488d;border-radius:8px";
+          b2.addEventListener("click", fn);
+          bar.appendChild(b2);
+        };
+        if (st.type !== "kpi" && p.rows.length > 1) {
+          [["أعمدة", "bar"], ["خط", "line"], ["دائرة", "pie"]].forEach(([l, t]) => mk(l, () => { st.type = t; st.sel = null; redraw(); }));
+          mk("ترتيب ↓", () => { st.sort = -1; redraw(); });
+          mk("ترتيب ↑", () => { st.sort = 1; redraw(); });
+          mk("الأصلي", () => { st.sort = 0; st.sel = null; redraw(); });
+        }
+        if (bar.childNodes.length) card.appendChild(bar);
+        holder.appendChild(tip);
+        card.appendChild(holder);
+        redraw();
+        items.push(item);
       } else card.appendChild(box("warn", T.noPanel));
       (p.notices || []).forEach((n) => card.appendChild(box("warn", n)));
       grid.appendChild(card);
     });
     res.appendChild(grid);
     if (items.length) {
+      const bar = el("div", "actions");
       [["png", T.dlPng], ["svg", T.dlSvg]].forEach(([kind, label]) => {
         const b = document.createElement("button");
         b.type = "button";
         b.textContent = label;
-        b.style.marginInlineEnd = "8px";
         b.addEventListener("click", () => downloadDashboard(items, kind));
-        res.appendChild(b);
+        bar.appendChild(b);
       });
+      res.appendChild(bar);
     }
   }
 
-  function showTable(data) {
-    const res = $("result");
-    res.textContent = "";
-    res.appendChild(box("ok", T.rowsOut + data.rows_out));
-    if (data.preview && data.preview.length) {
-      const holder = document.createElement("div");
-      fill(holder, data.preview, data.columns || []);
-      res.appendChild(holder);
-    }
+
+  // ---------------------------------------------------------------- the chat
+  const state = { file: null, b64: "", sid: "", busy: false, turns: 0 };
+  const thread = $("thread");
+
+  function scrollDown() { thread.scrollTop = thread.scrollHeight; }
+  function newId() {
+    try { return crypto.randomUUID(); } catch (e) { return String(Math.random()).slice(2) + String(Date.now()); }
+  }
+  function sizeText(n) { return n < 1024 * 1024 ? Math.max(1, Math.round(n / 1024)) + " KB" : (n / 1024 / 1024).toFixed(1) + " MB"; }
+
+  function setChips(list) {
+    const c = $("chips");
+    c.textContent = "";
+    list.forEach((t) => {
+      const b = el("button", "", t);
+      b.type = "button";
+      b.addEventListener("click", () => { $("question").value = t; sendQuestion(); });
+      c.appendChild(b);
+    });
+  }
+
+  async function setFile(f, fromChat) {
+    if (!f) return;
+    if (!/\.(csv|xlsx|txt)$/i.test(f.name)) { alert(T.badType); return; }
+    if (f.size > MAX_BYTES) { alert(T.tooBig); return; }
+    state.file = f;
+    state.b64 = toBase64(await f.arrayBuffer());
+    state.sid = newId();
+    state.turns = 0;
+    thread.textContent = "";
+    thread.appendChild(el("div", "hello", fromChat ? T.fromChat : T.first));
+    $("fname").textContent = f.name;
+    $("fsize").textContent = sizeText(f.size);
+    $("empty").hidden = true;
+    $("chat").hidden = false;
+    setChips(CHIPS_FIRST);
+    $("question").focus();
+  }
+
+  function resetFile() {
+    state.file = null; state.b64 = "";
+    $("file").value = "";
+    $("chat").hidden = true;
+    $("empty").hidden = false;
+  }
+
+  function addUser(text) {
+    const h = $("thread").querySelector(".hello");
+    if (h) h.remove();
+    thread.appendChild(el("div", "msg user", text));
+    scrollDown();
+  }
+
+  function addTyping() {
+    const m = el("div", "msg bot typing");
+    const dots = el("span", "dots");
+    for (let i = 0; i < 3; i++) dots.appendChild(el("span"));
+    const label = el("span", "", T.working);
+    m.append(dots, label);
+    thread.appendChild(m);
+    scrollDown();
+    const t = setTimeout(() => { label.textContent = T.still; }, 7000);
+    return () => { clearTimeout(t); m.remove(); };
+  }
+
+  function csvLink(data) {
     try {
       const bin = atob(data.csv_b64 || "");
+      if (!bin) return null;
       const bytes = new Uint8Array(bin.length);
       for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-      const a = document.createElement("a");
+      const a = el("a", "btn primary", T.download);
       a.href = URL.createObjectURL(new Blob([bytes], { type: "text/csv" }));
       a.download = String(data.filename || "result.csv").replace(/[^\w.\-]+/g, "_");
-      a.textContent = T.download;
-      a.className = "btn";
-      a.style.cssText = "display:inline-block;margin-top:10px;padding:8px 14px;background:#14488a;color:#fff;border-radius:8px;text-decoration:none";
-      res.appendChild(a);
-    } catch (e) {
-      res.appendChild(box("err", T.fail + "csv"));
-    }
+      return a;
+    } catch (e) { return null; }
   }
 
-  async function refreshStatus() {
-    try {
-      const s = await send({ type: "govshield.dataStatus" });
-      $("setup").hidden = !!(s && s.available && s.llm_configured);
-      if (s && !s.available) $("status").textContent = T.fail + (s.reason || "engine");
-    } catch (e) {
-      $("setup").hidden = true;
-      $("status").textContent = T.fail + e.message;
+  function addAnswer(data) {
+    const m = el("div", "msg bot");
+    const hasRows = data.rows && data.rows.length;
+    const hasCharts = data.panels && data.panels.length;
+    if (hasCharts) {
+      const holder = el("div");
+      showDashboard({ panels: data.panels }, holder);
+      m.appendChild(holder);
     }
-  }
-
-  $("savekey").addEventListener("click", async () => {
-    const key = $("key").value.trim();
-    $("savekey").disabled = true;
-    try {
-      await send({ type: "govshield.dataKey", apiKey: key, model: $("model").value.trim(), provider: $("provider").value });
-      $("key").value = "";
-      $("keystatus").textContent = T.keySaved;
-      await refreshStatus();
-    } catch (e) {
-      $("keystatus").textContent = T.keyBad;
-    } finally {
-      $("savekey").disabled = false;
-    }
-  });
-
-  $("go").addEventListener("click", async () => {
-    const file = $("file").files[0];
-    const question = $("question").value.trim();
-    $("out").hidden = true;
-    if (!file) { $("status").textContent = T.pickFile; return; }
-    if (!question) { $("status").textContent = T.askFirst; return; }
-    if (file.size > MAX_BYTES) { $("status").textContent = T.tooBig; return; }
-    $("go").disabled = true;
-    $("status").textContent = T.working;
-    try {
-      const b64 = toBase64(await file.arrayBuffer());
-      const data = await send({ type: "govshield.dataAsk", b64, name: file.name, question, lang: $("lang").value, minGroup: $("mingroup").value });
-      if (data && data.status === "ok") { $("status").textContent = T.ready; show(data); }
-      else {
-        $("status").textContent = "";
-        $("out").hidden = false;
-        $("plan").textContent = "";
-        $("notices").textContent = "";
-        $("result").textContent = "";
-        $("result").appendChild(box("err", ((data && data.message) || T.fail + "unknown") + (data && data.detail ? " [" + String(data.detail).slice(0, 60) + "]" : "")));
-        if (data && data.code === "NO_API_KEY") $("setup").hidden = false;
+    if (hasRows) {
+      const wrap = el("div", "tablewrap");
+      fill(wrap, data.rows, data.columns || []);
+      if (hasCharts) {
+        const d = el("details");
+        d.appendChild(el("summary", "", T.showTable));
+        d.appendChild(wrap);
+        m.appendChild(d);
+      } else m.appendChild(wrap);
+      m.appendChild(el("div", "meta", data.rows.length + T.rows + (String((data.notices || []).join(" ")).indexOf("1000") >= 0 ? " · " + T.cut : "")));
+      const link = csvLink(data);
+      if (link) { const a = el("div", "actions"); a.appendChild(link); m.appendChild(a); }
+    } else if (!hasCharts) m.appendChild(el("div", "", T.noRows));
+    if ((data.plan && data.plan.length) || data.code) {
+      const d = el("details");
+      d.appendChild(el("summary", "", T.how));
+      if (data.plan && data.plan.length) {
+        d.appendChild(el("div", "", T.steps));
+        const ol = el("ol");
+        data.plan.forEach((s) => ol.appendChild(el("li", "", String(s))));
+        d.appendChild(ol);
       }
-    } catch (e) {
-      $("status").textContent = T.fail + e.message;
-    } finally {
-      $("go").disabled = false;
+      if (data.code) {
+        d.appendChild(el("div", "", T.code));
+        d.appendChild(el("pre", "", String(data.code)));
+      }
+      m.appendChild(d);
     }
-  });
+    thread.appendChild(m);
+    scrollDown();
+  }
 
+  function addError(data) {
+    const m = el("div", "msg bot err");
+    m.appendChild(el("div", "t", (data && data.message) || T.fail + "unknown"));
+    if (data && data.detail) m.appendChild(el("div", "meta", String(data.detail).slice(0, 80)));
+    if (data && data.code === "NO_API_KEY") m.appendChild(setupCard());
+    thread.appendChild(m);
+    scrollDown();
+  }
+
+  function setupCard() {
+    const c = el("div", "setup");
+    c.appendChild(el("div", "", T.keyNeed));
+    const input = el("input");
+    input.type = "password"; input.autocomplete = "off"; input.spellcheck = false; input.maxLength = 300;
+    input.setAttribute("aria-label", "API key");
+    const b = el("button", "btn primary", T.keySave);
+    b.type = "button";
+    const note = el("div", "meta");
+    b.addEventListener("click", async () => {
+      b.disabled = true;
+      try {
+        await send({ type: "govshield.dataKey", apiKey: input.value.trim(), model: "", provider: "" });
+        input.value = "";
+        note.textContent = T.keyOk;
+      } catch (e) { note.textContent = T.keyBad; } finally { b.disabled = false; }
+    });
+    c.append(input, b, note);
+    return c;
+  }
+
+  async function sendQuestion() {
+    const q = $("question").value.trim();
+    if (!q || !state.file || state.busy) return;
+    state.busy = true;
+    $("send").disabled = true;
+    $("question").value = "";
+    autosize();
+    addUser(q);
+    const done = addTyping();
+    try {
+      const data = await send({ type: "govshield.dataAsk", b64: state.b64, name: state.file.name, question: q, lang: "ar",
+                                minGroup: "5", advanced: true, session: state.sid });
+      done();
+      if (data && data.status === "ok") { addAnswer(data); state.turns++; setChips(CHIPS_NEXT); }
+      else addError(data);
+    } catch (e) {
+      done();
+      addError({ message: T.fail + e.message });
+    } finally {
+      state.busy = false;
+      $("send").disabled = false;
+      $("question").focus();
+    }
+  }
+
+  function autosize() {
+    const q = $("question");
+    q.style.height = "auto";
+    q.style.height = Math.min(130, q.scrollHeight) + "px";
+  }
+
+  // ---- wiring
+  const drop = $("drop");
+  drop.addEventListener("click", () => $("file").click());
+  drop.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); $("file").click(); } });
+  ["dragenter", "dragover"].forEach((ev) => drop.addEventListener(ev, (e) => { e.preventDefault(); drop.classList.add("over"); }));
+  ["dragleave", "drop"].forEach((ev) => drop.addEventListener(ev, (e) => { e.preventDefault(); drop.classList.remove("over"); }));
+  drop.addEventListener("drop", (e) => { const f = e.dataTransfer && e.dataTransfer.files[0]; setFile(f); });
+  $("file").addEventListener("change", () => setFile($("file").files[0]));
+  $("change").addEventListener("click", resetFile);
+  // a sensitive table attached in the chat page is handed over by the launcher
+  window.addEventListener("message", (e) => {
+    if (e.source === window || e.source !== window.parent) return;
+    if (!/^https:\/\/(chatgpt\.com|gemini\.google\.com|claude\.ai)$/.test(e.origin)) return;
+    const d = e.data && e.data.govshieldFile;
+    if (!d || !(d.buf instanceof ArrayBuffer) || d.buf.byteLength > MAX_BYTES) return;
+    const name = String(d.name || "table.csv").slice(0, 120);
+    if (!/\.(csv|xlsx)$/i.test(name)) return;
+    setFile(new File([d.buf], name), true);
+  });
+  $("send").addEventListener("click", sendQuestion);
+  $("question").addEventListener("input", autosize);
+  $("question").addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); sendQuestion(); } });
+
+  $("openPrivacy").addEventListener("click", () => { $("privacy").hidden = false; });
+  $("closePrivacy").addEventListener("click", () => { $("privacy").hidden = true; });
+  $("privacy").addEventListener("click", (e) => { if (e.target === $("privacy")) $("privacy").hidden = true; });
   $("audit").addEventListener("click", async () => {
-    const box = $("auditbox"), note = $("auditnote");
+    const out = $("auditbox");
+    out.hidden = false;
     try {
       const d = await send({ type: "govshield.dataAudit" });
-      if (!d || !d.found) { box.textContent = T.noAudit; }
-      else {
-        let user = d.user || "";
-        try { user = JSON.stringify(JSON.parse(user), null, 2); } catch (e) { /* show as is */ }
-        box.textContent = d.time + " · " + d.provider + " · " + d.model + "\n\n--- sent as the question ---\n" + user
-          + "\n\n--- fixed instructions ---\n" + (d.system || "");
-      }
-      box.hidden = false;
-      note.hidden = false;
-    } catch (e) {
-      box.hidden = false;
-      box.textContent = T.fail + e.message;
-    }
+      if (!d || !d.found) { out.textContent = T.noAudit; return; }
+      let user = d.user || "";
+      try { user = JSON.stringify(JSON.parse(user), null, 2); } catch (e) { /* show as is */ }
+      out.textContent = d.time + " · " + d.provider + " · " + d.model + "\n\n--- sent as the question ---\n" + user
+        + "\n\n--- fixed instructions ---\n" + (d.system || "");
+    } catch (e) { out.textContent = T.fail + e.message; }
   });
-
-  refreshStatus();
 })();
