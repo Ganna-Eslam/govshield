@@ -23,9 +23,9 @@ SetupIconFile=govshield.ico
 UninstallDisplayIcon={app}\govshield.ico
 Compression=lzma2/max
 SolidCompression=yes
-; one single Setup.exe: Inno limits it to 2 GiB. If the compiler says the data is too big,
-; set DiskSpanning=yes (it then writes GovShield-Setup.exe + GovShield-Setup-1.bin ...).
-DiskSpanning=no
+; The app is bigger than 2 GiB, so the installer is GovShield-Setup.exe + GovShield-Setup-1.bin, -2.bin ...
+; Send ALL of them together (same folder). With a smaller app, DiskSpanning=no gives one single exe.
+DiskSpanning=yes
 WizardStyle=modern
 UninstallDisplayName={#AppName}
 DisableDirPage=yes
