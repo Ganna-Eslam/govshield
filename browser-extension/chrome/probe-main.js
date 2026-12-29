@@ -49,7 +49,8 @@
   // what mask.py mints today, [[TYPE_XXXX]] with four uppercase hex digits, and is
   // used only to count tokens that have no original left to put back.
   const tokenRe = () => /\[\[[A-Z][A-Z0-9_]{0,40}\]\]/g;
-  const strictTokenRe = () => /\[\[[A-Z][A-Z0-9_]{0,30}_[0-9A-F]{2,8}\]\]/g;
+  const escapedTokenRe = () => /\[\[[A-Z](?:[A-Z0-9]|\\{0,2}_){0,40}\]\]/g;
+  const strictTokenRe = () => /\[\[[A-Z][A-Z0-9_]{0,30}_[0-9A-F]{2,16}\]\]/g;
   const CLAIM_SUFFIX = "/claim_and_finish";
   const UPLOAD_HOST_SUFFIX = ".oaiusercontent.com";
   // The raw bytes of an upload go out in exactly one request: an XHR PUT to
@@ -168,14 +169,24 @@
     let replaced = 0;
     let changes = [];          // per event: { path, before, after } lengths, for DEBUG
 
+    // Markdown/LaTeX replies may escape the underscore ([[SALARY\_01]]). Undo that,
+    // but only for a token this map actually knows.
+    function unescapeTokens(s) {
+      return s.replace(escapedTokenRe(), (m) => {
+        const key = m.replace(/\\/g, "");
+        return originals.has(key) ? key : m;
+      });
+    }
+
     function hasToken(s) {
+      s = unescapeTokens(s);
       for (const t of tokens) if (s.indexOf(t) !== -1) return true;
       return false;
     }
 
     // Whole-string replacement, for a value that carries no streamed text.
     function restoreAll(s) {
-      let out = s;
+      let out = unescapeTokens(s);
       for (const t of tokens) {
         if (out.indexOf(t) === -1) continue;
         const pieces = out.split(t); // split/join, not regex, so $& and \1 in the original are literal
@@ -188,6 +199,7 @@
     // Replace every complete token in `s`, and hold back a trailing partial token
     // so a token split across two events can still be matched by the next one.
     function replaceAndHold(path, s) {
+      s = unescapeTokens(s);
       const out = [];
       let i = 0;
       while (i < s.length) {
@@ -203,8 +215,9 @@
         }
         const tail = s.slice(i);
         let partial = false;
+        const bareTail = tail.replace(/\\/g, "");
         for (const t of tokens) {
-          if (tail.length < t.length && t.startsWith(tail)) { partial = true; break; }
+          if (tail[0] !== "\\" && bareTail.length < t.length && t.startsWith(bareTail)) { partial = true; break; }
         }
         if (partial) {
           pending.set(path, tail);
@@ -935,7 +948,10 @@
   // One pass over a string with a token pattern, then a lookup. Anything the map
   // does not know is left exactly as it is.
   function replaceTokens(s, map) {
-    return s.replace(tokenRe(), (m) => (map.has(m) ? map.get(m) : m));
+    return s.replace(escapedTokenRe(), (m) => {
+      const key = m.replace(/\\/g, "");
+      return map.has(key) ? map.get(key) : m;
+    });
   }
 
   function countUnknownTokens(s, map) {
