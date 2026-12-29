@@ -41,9 +41,12 @@ if _here not in sys.path:
 from file_masker import _resolve, find_addresses  # noqa: E402
 from detect import detect  # noqa: E402
 try:
-    from not_names import is_not_name  # noqa: E402
+    from not_names import is_not_name, is_place  # noqa: E402
 except ImportError:                       # pragma: no cover
     def is_not_name(_v):
+        return False
+
+    def is_place(_v):
         return False
 import ocr_rules  # noqa: E402
 import ocr_ink  # noqa: E402
@@ -267,9 +270,11 @@ class Entity:
 
 def _lone_plain_word(value):
     """One known harmless word (a job title, a field label...) with no digits: not an address by itself.
-    A real address has a street or a number, so it is more than one word or has digits."""
+    A real address has a street or a number, so it is more than one word or has digits.
+    A governorate or a city is the exception: it is hidden, in a picture as in text."""
     v = _BIDI_MARKS.sub("", value).strip()
-    return bool(v) and len(v.split()) == 1 and not any(c.isdigit() for c in v) and is_not_name(v)
+    return (bool(v) and len(v.split()) == 1 and not any(c.isdigit() for c in v)
+            and is_not_name(v) and not is_place(v))
 
 
 def _analyze(lines):

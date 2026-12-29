@@ -49,6 +49,34 @@ def _load(path) -> set:
 
 NOT_NAMES = _load(os.environ.get("GOVSHIELD_NOT_NAMES", _HERE / "not_names.txt"))
 
+# the governorates and cities in not_names.txt (the sections headed "محافظات مصر" and "مدن وأحياء"). A place is not a
+# person's name, but it IS an address: it must still be hidden (countries are not part of this set).
+_PLACE_SECTIONS = ("\u0645\u062d\u0627\u0641\u0638\u0627\u062a \u0645\u0635\u0631", "\u0645\u062f\u0646 \u0648\u0623\u062d\u064a\u0627\u0621")
+
+
+def _load_places(path) -> set:
+    try:
+        raw = Path(path).read_text(encoding="utf-8")
+    except OSError:
+        return set()
+    words, inside = set(), False
+    for line in raw.splitlines():
+        s = line.strip()
+        if s.startswith("#"):
+            inside = any(h in s for h in _PLACE_SECTIONS)
+            continue
+        if not inside:
+            continue
+        try:
+            parts = shlex.split(s)
+        except ValueError:
+            parts = s.split()
+        words.update(n for n in (_norm(p) for p in parts) if n)
+    return words
+
+
+PLACES = _load_places(os.environ.get("GOVSHIELD_NOT_NAMES", _HERE / "not_names.txt"))
+
 
 # one letter glued to a word: "باسمي" (ب+اسمي), "ورقمي" (و+رقمي), "للعنوان"; the rest must still be 4+ letters
 _PREFIXES = ("\u0648\u0627\u0644", "\u0628\u0627\u0644", "\u0641\u0627\u0644", "\u0643\u0627\u0644", "\u0644\u0644",
@@ -74,6 +102,12 @@ def _variants(n: str):
 
 def _one_word(n: str) -> bool:
     return any(v in NOT_NAMES for v in _variants(n))
+
+
+def is_place(value: str) -> bool:
+    """A governorate or a city from the list (also with a glued "ال"/"ب"/"في" prefix): masked as an address."""
+    n = _norm(value)
+    return bool(n) and any(v in PLACES for v in _variants(n))
 
 
 def is_not_name(value: str) -> bool:
