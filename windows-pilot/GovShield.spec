@@ -64,8 +64,11 @@ hidden = collect_submodules('uvicorn') + pdf_hidden + pdf2_hidden + gl_hidden + 
     'torch._C', 'torch.nn.functional', 'torch.utils.data',
     'tokenizers', 'safetensors.torch', 'python_multipart', 'python_multipart.multipart',
     'lxml.etree', 'lxml._elementpath',      # DOCX masking
-    'pandas', 'requests',                   # table agent (govshield_data)
-]
+    'pandas', 'numpy', 'requests', 'openpyxl',   # table agent (govshield_data) and its Excel export
+    # the code runner imports these by name at run time, so the build cannot see them by itself
+    'statistics', 'decimal', 'fractions', 'difflib', 'heapq', 'bisect', 'calendar', 'unicodedata', 'random',
+    'string', 'operator', 'itertools', 'functools', 'collections', 'datetime', 'pickle', 'zipfile', 'csv',
+] + collect_submodules('openpyxl')
 
 a = Analysis([str(here / 'launch.py')], pathex=[str(p) for p in paths] + [str(repo)],
              binaries=binaries, datas=datas, hiddenimports=hidden,
@@ -79,5 +82,5 @@ app_modules |= {'govshield_data', 'core', 'guards'}     # app packages of the ta
 a.pure = [item for item in a.pure if item[0].split('.')[0] not in app_modules]
 pyz = PYZ(a.pure)
 exe = EXE(pyz, a.scripts, [], exclude_binaries=True, name='GovShield',
-          console=True, upx=False)
+          console=True, upx=False, icon=str(here / 'govshield.ico'))
 coll = COLLECT(exe, a.binaries, a.datas, strip=False, upx=False, name='GovShield-Full-Local' if full else 'GovShield')

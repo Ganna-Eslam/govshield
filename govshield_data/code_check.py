@@ -27,7 +27,7 @@ ALLOWED_IMPORTS = {"pandas", "numpy", "math", "statistics", "datetime", "re", "c
                    "random", "calendar", "unicodedata"}
 
 # names the code may use besides its own variables (builtins are further restricted in the runner)
-ALLOWED_GLOBALS = {"df", "pd", "np", "math", "result", "chart", "panels"}
+ALLOWED_GLOBALS = {"df", "pd", "np", "math", "result", "chart", "panels", "output", "title", "report", "style", "df2", "df3", "df4"}
 FORBIDDEN_NAMES = {
     "open", "eval", "exec", "compile", "__import__", "getattr", "setattr", "delattr", "globals", "locals", "vars",
     "dir", "input", "breakpoint", "exit", "quit", "type", "object", "super", "memoryview", "bytearray", "help",
@@ -71,7 +71,7 @@ def check_code(src: str) -> list[CodeIssue]:
                 issues.append(CodeIssue("FORBIDDEN_NAME", line))
             if isinstance(node.ctx, ast.Store) and node.id == "result":
                 assigned_result = True
-            if isinstance(node.ctx, ast.Store) and node.id == "panels":
+            if isinstance(node.ctx, ast.Store) and node.id in ("panels", "report"):
                 assigned_panels = True
         elif isinstance(node, ast.Import):
             for al in node.names:

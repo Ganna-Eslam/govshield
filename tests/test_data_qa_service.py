@@ -258,6 +258,17 @@ def test_advanced_mode_runs_model_code_locally():
     assert "7345" not in str(llm.calls)                                     # no value reached the model
 
 
+def test_advanced_mode_merges_a_second_file():
+    llm = _advanced_llm("m = df.merge(df2, left_on='col_1', right_on='t2_col_1', how='left')\n"
+                        "result = m.groupby('t2_col_2')['col_2'].mean().reset_index()")
+    second = "department,boss\nHR,Amal\nIT,Omar\n".encode("utf-8")
+    out = data_qa.ask_advanced(_csv(), "t.csv", "average salary per boss", "en", provider=llm, detect=fake_detect,
+                               extras=[(second, "boss.csv")])
+    assert out["status"] == "ok" and len(out["rows"]) == 2, out
+    assert {r[0] for r in out["rows"]} == {"Amal", "Omar"}
+    assert "Amal" not in str(llm.calls) and "7345" not in str(llm.calls)    # no value of either file reached the model
+
+
 def test_advanced_mode_refuses_dangerous_code_and_reports_a_code_only():
     out = data_qa.ask_advanced(_csv(), "t.csv", "list files", "en",
                                provider=_advanced_llm("import os\nresult = os.listdir('.')"), detect=fake_detect)

@@ -8,10 +8,11 @@
   }
   const MAX_BYTES = 5 * 1024 * 1024;
   const T = {
+    maxFiles: "أقصى حاجة 3 ملفات إضافية.", addedFile: "اتضاف الملف: ", addedHint: "اطلبي الدمج بعمود مشترك، مثلاً: «ادمجي الملفين على الرقم الوظيفي».",
     tooBig: "الجدول أكبر من 5 ميجا. جرّبي ملف أصغر.", badType: "الملف لازم يكون CSV أو Excel.",
     working: "بحلّل جدولك...", still: "لسه بشتغل، الطلبات الكبيرة بتاخد شوية...",
     fail: "تعذّر التنفيذ: ", noRows: "مفيش نتيجة ظاهرة للطلب ده.", noPanel: "مفيش بيانات ظاهرة في الرسم ده.",
-    dlPng: "تنزيل (PNG)", dlSvg: "تنزيل (SVG)", download: "تنزيل الجدول (CSV)", rows: " صف", cut: "اتعرض أول 1000 صف بس.",
+    dlPng: "تنزيل (PNG)", dlSvg: "تنزيل (SVG)", download: "تنزيل الجدول (CSV)", saveAs: "حمّلي النتيجة:", pdfName: "PDF (طباعة)", rows: " صف", cut: "اتعرض أول 1000 صف بس.",
     how: "إزاي اتعمل ده؟", steps: "الخطوات", code: "الكود اللي اتنفّذ على جهازك", showTable: "عرض الجدول",
     keyNeed: "عشان أشتغل محتاج مفتاح خدمة الذكاء الاصطناعي، مرة واحدة بس على الجهاز ده.", keySave: "حفظ المفتاح",
     keyBad: "المفتاح مش بالشكل الصح.", keyOk: "اتحفظ المفتاح. اكتبي سؤالك تاني.", noAudit: "لسه ما اتبعتش أي طلب للنموذج.",
@@ -68,7 +69,32 @@
 
   // ---- dashboard: every chart is drawn here from the protected rows; text only goes in as textContent.
   const NS = "http://www.w3.org/2000/svg";
-  const COLORS = ["#2563eb", "#f97316", "#16a34a", "#9333ea", "#dc2626", "#0891b2", "#ca8a04", "#64748b"];
+  const BASE_COLORS = ["#2563eb", "#f97316", "#16a34a", "#9333ea", "#dc2626", "#0891b2", "#ca8a04", "#64748b"];
+  const ICONS = { money: "\u{1F4B0}", people: "\u{1F465}", chart: "\u{1F4CA}", cart: "\u{1F6D2}", calendar: "\u{1F4C5}", place: "\u{1F4CD}",
+    star: "\u2B50", warning: "\u26A0\uFE0F", time: "\u23F1\uFE0F", building: "\u{1F3E2}", percent: "\uFF05", trophy: "\u{1F3C6}",
+    health: "\u{1F3E5}", school: "\u{1F393}", box: "\u{1F4E6}", up: "\u{1F4C8}", down: "\u{1F4C9}", target: "\u{1F3AF}",
+    phone: "\u{1F4DE}", mail: "\u2709\uFE0F" };
+  const THEMES = {
+    light: { dark: false, text: "#13233a", muted: "#4a5c75", kpi: "#14488a", axis: "#c9d4e2", card: "#fbfcff", cardLine: "#dbe3ee",
+      canvas: "#f3f6fb", btnBg: "#ffffff", btnText: "#16488d", tipBg: "#13233a", tipText: "#ffffff", sliceLine: "#ffffff" },
+    dark: { dark: true, text: "#e6edf7", muted: "#9fb0c8", kpi: "#7db4ff", axis: "#3a4b66", card: "#0f1b2d", cardLine: "#26364f",
+      canvas: "#0b1424", btnBg: "#16263d", btnText: "#bcd6ff", tipBg: "#e6edf7", tipText: "#0b1424", sliceLine: "#0f1b2d" },
+  };
+  const HEX = /^#[0-9a-fA-F]{6}$/;
+  // Colours the drawing code reads. showDashboard sets both for the dashboard it is drawing (a redraw sets them again).
+  let TH = THEMES.light;
+  let COLORS = BASE_COLORS;
+  // The look the model asked for. Only a theme name, #rrggbb colours, a true/false and 1-3 are accepted here.
+  function resolveStyle(raw) {
+    const s = raw && typeof raw === "object" ? raw : {};
+    const th = Object.assign({}, s.theme === "dark" ? THEMES.dark : THEMES.light);
+    if (typeof s.background === "string" && HEX.test(s.background)) th.canvas = s.background;
+    let colors = Array.isArray(s.colors) ? s.colors.filter((c) => typeof c === "string" && HEX.test(c)).slice(0, 8) : [];
+    if (!colors.length) colors = BASE_COLORS.slice();
+    if (typeof s.accent === "string" && HEX.test(s.accent)) colors = [s.accent].concat(colors.filter((c) => c !== s.accent));
+    const cols = Number.isInteger(s.columns) && s.columns >= 1 && s.columns <= 3 ? s.columns : 0;
+    return { th, colors, columns: cols, custom: !!(s.theme || s.background || s.colors || s.accent) };
+  }
   const fmt = (n) => Number(n).toLocaleString("en", { maximumFractionDigits: 2 });
   function svg(tag, attrs, text) {
     const e = document.createElementNS(NS, tag);
@@ -83,9 +109,9 @@
 
   function chartKpi(rows, cols) {
     const s = svg("svg", { viewBox: "0 0 420 90", width: "100%", role: "img" });
-    s.appendChild(svg("text", { x: 210, y: 52, "text-anchor": "middle", "font-size": 40, "font-weight": 700, fill: "#14488a" },
+    s.appendChild(svg("text", { x: 210, y: 52, "text-anchor": "middle", "font-size": 40, "font-weight": 700, fill: TH.kpi },
       rows[0] && rows[0][0] !== null ? fmt(rows[0][0]) : ""));
-    s.appendChild(svg("text", { x: 210, y: 78, "text-anchor": "middle", "font-size": 13, fill: "#4a5c75" }, String(cols[0] || "").slice(0, 40)));
+    s.appendChild(svg("text", { x: 210, y: 78, "text-anchor": "middle", "font-size": 13, fill: TH.muted }, String(cols[0] || "").slice(0, 40)));
     return s;
   }
 
@@ -96,9 +122,9 @@
     const s = svg("svg", { viewBox: `0 0 ${W} ${pts.length * rowH + 4}`, width: "100%", role: "img" });
     pts.forEach((p, i) => {
       const y = i * rowH + 2, w = Math.max(2, (Math.abs(p.value) / max) * (W - labelW - 70));
-      s.appendChild(svg("text", { x: labelW - 6, y: y + 16, "text-anchor": "end", "font-size": 11, fill: "#13233a" }, p.label.slice(0, 18)));
+      s.appendChild(svg("text", { x: labelW - 6, y: y + 16, "text-anchor": "end", "font-size": 11, fill: TH.text }, p.label.slice(0, 18)));
       s.appendChild(svg("rect", { x: labelW, y: y + 3, width: w, height: rowH - 8, rx: 3, fill: COLORS[0], "data-l": p.label, "data-v": p.value, style: "cursor:pointer" }));
-      s.appendChild(svg("text", { x: labelW + w + 5, y: y + 16, "font-size": 11, fill: "#13233a" }, fmt(p.value)));
+      s.appendChild(svg("text", { x: labelW + w + 5, y: y + 16, "font-size": 11, fill: TH.text }, fmt(p.value)));
     });
     return s;
   }
@@ -111,13 +137,13 @@
     const vs = pts.map((p) => p.value), lo = Math.min(...vs), hi = Math.max(...vs), span = hi - lo || 1;
     const x = (i) => pad + (i * (W - 2 * pad)) / (pts.length - 1);
     const y = (v) => H - pad - ((v - lo) / span) * (H - 2 * pad);
-    s.appendChild(svg("line", { x1: pad, y1: H - pad, x2: W - pad, y2: H - pad, stroke: "#c9d4e2" }));
+    s.appendChild(svg("line", { x1: pad, y1: H - pad, x2: W - pad, y2: H - pad, stroke: TH.axis }));
     s.appendChild(svg("polyline", { points: pts.map((p, i) => x(i) + "," + y(p.value)).join(" "), fill: "none", stroke: COLORS[0], "stroke-width": 2.5 }));
     pts.forEach((p, i) => s.appendChild(svg("circle", { cx: x(i), cy: y(p.value), r: 5, fill: COLORS[0], "data-l": p.label, "data-v": p.value, style: "cursor:pointer" })));
-    s.appendChild(svg("text", { x: pad, y: H - 8, "font-size": 10, fill: "#4a5c75" }, pts[0].label.slice(0, 12)));
-    s.appendChild(svg("text", { x: W - pad, y: H - 8, "font-size": 10, "text-anchor": "end", fill: "#4a5c75" }, pts[pts.length - 1].label.slice(0, 12)));
-    s.appendChild(svg("text", { x: pad, y: 12, "font-size": 10, fill: "#4a5c75" }, fmt(hi)));
-    s.appendChild(svg("text", { x: pad, y: H - pad - 4, "font-size": 10, fill: "#4a5c75" }, fmt(lo)));
+    s.appendChild(svg("text", { x: pad, y: H - 8, "font-size": 10, fill: TH.muted }, pts[0].label.slice(0, 12)));
+    s.appendChild(svg("text", { x: W - pad, y: H - 8, "font-size": 10, "text-anchor": "end", fill: TH.muted }, pts[pts.length - 1].label.slice(0, 12)));
+    s.appendChild(svg("text", { x: pad, y: 12, "font-size": 10, fill: TH.muted }, fmt(hi)));
+    s.appendChild(svg("text", { x: pad, y: H - pad - 4, "font-size": 10, fill: TH.muted }, fmt(lo)));
     return s;
   }
 
@@ -133,10 +159,10 @@
       else {
         const large = a1 - a0 > Math.PI ? 1 : 0;
         const d = `M${cx},${cy} L${cx + R * Math.cos(a0)},${cy + R * Math.sin(a0)} A${R},${R} 0 ${large} 1 ${cx + R * Math.cos(a1)},${cy + R * Math.sin(a1)} Z`;
-        s.appendChild(svg("path", { d, fill: COLORS[i % COLORS.length], stroke: "#fff", "stroke-width": 1, "data-l": p.label, "data-v": p.value, style: "cursor:pointer" }));
+        s.appendChild(svg("path", { d, fill: COLORS[i % COLORS.length], stroke: TH.sliceLine, "stroke-width": 1, "data-l": p.label, "data-v": p.value, style: "cursor:pointer" }));
       }
       s.appendChild(svg("rect", { x: cx * 2 + 14, y: i * 20 + 6, width: 11, height: 11, rx: 2, fill: COLORS[i % COLORS.length] }));
-      s.appendChild(svg("text", { x: cx * 2 + 32, y: i * 20 + 16, "font-size": 11, fill: "#13233a" },
+      s.appendChild(svg("text", { x: cx * 2 + 32, y: i * 20 + 16, "font-size": 11, fill: TH.text },
         p.label.slice(0, 20) + "  \u2066" + Math.round((p.value / total) * 100) + "%\u2069"));
       a0 = a1;
     });
@@ -155,7 +181,8 @@
 
   // One picture of the whole dashboard, built here from the drawn charts (nothing is uploaded anywhere).
   function composeSvg(items) {
-    const cols = items.length === 1 ? 1 : 2, cardW = 440, gap = 12, inner = cardW - 24;
+    const sty = items.sty || resolveStyle(null);
+    const cols = items.length === 1 ? 1 : Math.min(2, sty.columns || 2), cardW = 440, gap = 12, inner = cardW - 24;
     const rowsH = [];
     const cells = items.map((it, i) => {
       const vb = (it.chart.getAttribute("viewBox") || "0 0 420 170").split(" ").map(Number);
@@ -167,11 +194,11 @@
     const offY = rowsH.map((_, r) => gap + rowsH.slice(0, r).reduce((a, h) => a + h + gap, 0));
     const H = gap + rowsH.reduce((a, h) => a + h + gap, 0);
     const root = svg("svg", { viewBox: `0 0 ${W} ${H}`, width: W, height: H, "font-family": "system-ui,Segoe UI,Arial,sans-serif" });
-    root.appendChild(svg("rect", { x: 0, y: 0, width: W, height: H, fill: "#f3f6fb" }));
+    root.appendChild(svg("rect", { x: 0, y: 0, width: W, height: H, fill: sty.th.canvas }));
     cells.forEach((k) => {
       const x = gap + k.c * (cardW + gap), y = offY[k.r];
-      root.appendChild(svg("rect", { x, y, width: cardW, height: rowsH[k.r], rx: 10, fill: "#fff", stroke: "#c9d4e2" }));
-      root.appendChild(svg("text", { x: x + cardW - 12, y: y + 24, "text-anchor": "end", "font-size": 14, "font-weight": 700, fill: "#13233a" }, k.it.title.slice(0, 60)));
+      root.appendChild(svg("rect", { x, y, width: cardW, height: rowsH[k.r], rx: 10, fill: sty.th.card, stroke: sty.th.cardLine }));
+      root.appendChild(svg("text", { x: x + cardW - 12, y: y + 24, "text-anchor": "end", "font-size": 14, "font-weight": 700, fill: sty.th.text }, ((k.it.icon ? k.it.icon + " " : "") + k.it.title).slice(0, 60)));
       const ch = k.it.chart.cloneNode(true);
       ["x", "y", "width", "height"].forEach((a) => ch.removeAttribute(a));
       ch.setAttribute("x", x + 12); ch.setAttribute("y", y + 36);
@@ -201,25 +228,31 @@
   function showDashboard(data, into) {
     const res = into;
     const items = [];
+    const sty = resolveStyle(data.style);
+    items.sty = sty;
     const grid = document.createElement("div");
-    grid.style.cssText = "display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:12px";
+    const gcols = sty.columns ? "repeat(" + sty.columns + ",1fr)" : "repeat(auto-fit,minmax(280px,1fr))";
+    grid.style.cssText = "display:grid;grid-template-columns:" + gcols + ";gap:12px" +
+      (sty.custom ? ";background:" + sty.th.canvas + ";padding:10px;border-radius:14px" : "");
     (data.panels || []).forEach((p) => {
       const card = document.createElement("div");
-      card.style.cssText = "border:1px solid #dbe3ee;border-radius:12px;padding:10px 12px;background:#fbfcff";
+      card.style.cssText = "border:1px solid " + sty.th.cardLine + ";border-radius:12px;padding:10px 12px;background:" + sty.th.card + ";color:" + sty.th.text;
       const h = document.createElement("div");
       h.style.cssText = "font-weight:650;margin-bottom:6px;font-size:.92rem";
-      h.textContent = p.title || "";
+      const icon = ICONS[p.icon] || "";
+      h.textContent = (icon ? icon + " " : "") + (p.title || "");
       card.appendChild(h);
       if (p.rows && p.rows.length) {
         const DRAW = { kpi: chartKpi, bar: chartBar, line: chartLine, pie: chartPie };
         const st = { type: DRAW[p.chart] ? p.chart : "bar", sort: 0, sel: null };
-        const item = { title: p.title || "", chart: null };
+        const item = { title: p.title || "", icon: icon, chart: null };
+        const colorsHere = (typeof p.color === "string" && HEX.test(p.color)) ? [p.color].concat(sty.colors.filter((c) => c !== p.color)) : sty.colors;
         const bar = document.createElement("div");
         bar.style.cssText = "display:flex;gap:6px;flex-wrap:wrap;margin-bottom:6px";
         const holder = document.createElement("div");
         holder.style.position = "relative";
         const tip = document.createElement("div");
-        tip.style.cssText = "position:absolute;pointer-events:none;background:#13233a;color:#fff;font-size:12px;padding:4px 8px;border-radius:6px;display:none;white-space:nowrap;z-index:5";
+        tip.style.cssText = "position:absolute;pointer-events:none;background:" + sty.th.tipBg + ";color:" + sty.th.tipText + ";font-size:12px;padding:4px 8px;border-radius:6px;display:none;white-space:nowrap;z-index:5";
         const rowsNow = () => {
           const r = p.rows.slice();
           if (st.sort) r.sort((x, y) => st.sort * (Number(x[1]) - Number(y[1])));
@@ -229,6 +262,7 @@
           holder.querySelectorAll("svg").forEach((n) => n.remove());
           const rows = rowsNow();
           let ch;
+          TH = sty.th; COLORS = colorsHere;
           try { ch = DRAW[st.type](rows, p.columns || []); } catch (e) { ch = svg("svg", { viewBox: "0 0 10 10" }); }
           holder.insertBefore(ch, tip);
           item.chart = ch;
@@ -255,7 +289,7 @@
           const b2 = document.createElement("button");
           b2.type = "button";
           b2.textContent = label;
-          b2.style.cssText = "padding:2px 10px;font-size:12px;border:1px solid #dbe3ee;background:#fff;color:#16488d;border-radius:8px";
+          b2.style.cssText = "padding:2px 10px;font-size:12px;border:1px solid " + sty.th.cardLine + ";background:" + sty.th.btnBg + ";color:" + sty.th.btnText + ";border-radius:8px";
           b2.addEventListener("click", fn);
           bar.appendChild(b2);
         };
@@ -290,7 +324,7 @@
 
 
   // ---------------------------------------------------------------- the chat
-  const state = { file: null, b64: "", sid: "", busy: false, turns: 0 };
+  const state = { file: null, b64: "", sid: "", busy: false, turns: 0, extra: [] };
   const thread = $("thread");
 
   function scrollDown() { thread.scrollTop = thread.scrollHeight; }
@@ -315,6 +349,8 @@
     if (!/\.(csv|xlsx|txt)$/i.test(f.name)) { alert(T.badType); return; }
     if (f.size > MAX_BYTES) { alert(T.tooBig); return; }
     state.file = f;
+    state.extra = [];
+    renderExtras();
     state.b64 = toBase64(await f.arrayBuffer());
     state.sid = newId();
     state.turns = 0;
@@ -328,8 +364,25 @@
     $("question").focus();
   }
 
+  function renderExtras() {
+    $("xnames").textContent = state.extra.length ? "+ " + state.extra.map((x) => x.name).join(" + ") : "";
+  }
+
+  async function addExtra(f) {
+    if (!f || !state.file) return;
+    if (!/\.(csv|xlsx)$/i.test(f.name)) { alert(T.badType); return; }
+    if (f.size > MAX_BYTES) { alert(T.tooBig); return; }
+    if (state.extra.length >= 3) { alert(T.maxFiles); return; }
+    state.extra.push({ name: String(f.name).slice(0, 120), b64: toBase64(await f.arrayBuffer()) });
+    renderExtras();
+    const h = $("thread").querySelector(".hello");
+    if (h) h.remove();
+    thread.appendChild(el("div", "meta", T.addedFile + f.name + " — " + T.addedHint));
+    scrollDown();
+  }
+
   function resetFile() {
-    state.file = null; state.b64 = "";
+    state.file = null; state.b64 = ""; state.extra = []; renderExtras();
     $("file").value = "";
     $("chat").hidden = true;
     $("empty").hidden = false;
@@ -367,13 +420,71 @@
     } catch (e) { return null; }
   }
 
+  const FILE_LABELS = { xlsx: "Excel", docx: "Word", html: "HTML", csv: "CSV", json: "JSON", md: "Markdown", txt: "نص" };
+  const FILE_ORDER = ["xlsx", "docx", "html", "csv", "json", "md", "txt"];
+
+  function b64ToBytes(b64) {
+    const bin = atob(b64 || "");
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    return bytes;
+  }
+
+  // PDF = the html report printed by the browser (it shapes Arabic correctly). Nothing leaves this page.
+  function printReport(htmlBytes) {
+    const f = document.createElement("iframe");
+    f.style.cssText = "position:fixed;left:-9999px;top:0;width:900px;height:1200px;border:0";
+    f.srcdoc = new TextDecoder("utf-8").decode(htmlBytes);
+    f.onload = () => {
+      try { f.contentWindow.focus(); f.contentWindow.print(); } catch (e) { /* the user can use the HTML file */ }
+      setTimeout(() => f.remove(), 60000);
+    };
+    document.body.appendChild(f);
+  }
+
+  function filesBar(data, holder) {
+    const files = Array.isArray(data.files) ? data.files : [];
+    if (!files.length) return csvLink(data) ? (() => { const a = el("div", "actions"); a.appendChild(csvLink(data)); return a; })() : null;
+    const want = String(data.output || "").toLowerCase();
+    const bar = el("div", "actions");
+    bar.appendChild(el("span", "meta", T.saveAs));
+    const byFmt = {};
+    files.forEach((f) => { byFmt[f.format] = f; });
+    const mk = (label, primary, onClick) => {
+      const b = el("button", "btn" + (primary ? " primary" : ""), label);
+      b.type = "button";
+      b.addEventListener("click", onClick);
+      bar.appendChild(b);
+    };
+    const order = want && byFmt[want] ? [want].concat(FILE_ORDER.filter((x) => x !== want)) : FILE_ORDER;
+    order.forEach((fmt) => {
+      const f = byFmt[fmt];
+      if (!f) return;
+      mk(FILE_LABELS[fmt] || fmt, fmt === want, () => {
+        try { saveBlob(new Blob([b64ToBytes(f.b64)], { type: f.mime }), String(f.name).replace(/[^\w\u0600-\u06FF.\- ]+/g, "_")); } catch (e) { /* ignore */ }
+      });
+    });
+    if (byFmt.html) mk(T.pdfName, want === "pdf", () => { try { printReport(b64ToBytes(byFmt.html.b64)); } catch (e) { /* ignore */ } });
+    if (holder && data.panels && data.panels.length) {
+      [[T.dlPng, "png"], [T.dlSvg, "svg"]].forEach(([label, k]) => {
+        mk(label, want === k, () => {
+          const btn = Array.from(holder.querySelectorAll("button")).find((x) => x.textContent === label);
+          if (btn) btn.click();
+        });
+      });
+    }
+    return bar;
+  }
+
   function addAnswer(data) {
     const m = el("div", "msg bot");
     const hasRows = data.rows && data.rows.length;
     const hasCharts = data.panels && data.panels.length;
+    let holder = null;
+    if (data.report) { const r = el("div", "t", String(data.report)); r.style.whiteSpace = "pre-wrap"; m.appendChild(r); }
     if (hasCharts) {
-      const holder = el("div");
-      showDashboard({ panels: data.panels }, holder);
+      holder = el("div");
+      showDashboard({ panels: data.panels, style: data.style }, holder);
       m.appendChild(holder);
     }
     if (hasRows) {
@@ -386,9 +497,9 @@
         m.appendChild(d);
       } else m.appendChild(wrap);
       m.appendChild(el("div", "meta", data.rows.length + T.rows + (String((data.notices || []).join(" ")).indexOf("1000") >= 0 ? " · " + T.cut : "")));
-      const link = csvLink(data);
-      if (link) { const a = el("div", "actions"); a.appendChild(link); m.appendChild(a); }
-    } else if (!hasCharts) m.appendChild(el("div", "", T.noRows));
+    } else if (!hasCharts && !data.report) m.appendChild(el("div", "", T.noRows));
+    const bar = filesBar(data, holder);
+    if (bar) m.appendChild(bar);
     if ((data.plan && data.plan.length) || data.code) {
       const d = el("details");
       d.appendChild(el("summary", "", T.how));
@@ -449,7 +560,7 @@
     const done = addTyping();
     try {
       const data = await send({ type: "govshield.dataAsk", b64: state.b64, name: state.file.name, question: q, lang: "ar",
-                                minGroup: "5", advanced: true, session: state.sid });
+                                minGroup: "5", advanced: true, session: state.sid, extra: state.extra });
       done();
       if (data && data.status === "ok") { addAnswer(data); state.turns++; setChips(CHIPS_NEXT); }
       else addError(data);
@@ -478,6 +589,8 @@
   drop.addEventListener("drop", (e) => { const f = e.dataTransfer && e.dataTransfer.files[0]; setFile(f); });
   $("file").addEventListener("change", () => setFile($("file").files[0]));
   $("change").addEventListener("click", resetFile);
+  $("addfile").addEventListener("click", () => $("file2").click());
+  $("file2").addEventListener("change", () => { addExtra($("file2").files[0]); $("file2").value = ""; });
   // a sensitive table attached in the chat page is handed over by the launcher
   window.addEventListener("message", (e) => {
     if (e.source === window || e.source !== window.parent) return;

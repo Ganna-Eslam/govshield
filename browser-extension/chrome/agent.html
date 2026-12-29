@@ -36,6 +36,9 @@
   #filebar { display:flex; align-items:center; gap:10px; padding:8px 16px; border-bottom:1px solid var(--line); background:#fafcff; font-size:.88rem; color:var(--muted); }
   #filebar .name { color:var(--ink); font-weight:600; direction:ltr; unicode-bidi:plaintext; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   #fsize { direction:ltr; unicode-bidi:isolate; }
+  #filebar .xnames { color:var(--brand2); direction:ltr; unicode-bidi:plaintext; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  #filebar #addfile { margin-inline-start:auto; }
+  #filebar #change { margin-inline-start:0; }
   #filebar button { margin-inline-start:auto; border:0; background:none; color:var(--brand2); padding:2px 6px; }
   #thread { flex:1; min-height:0; overflow:auto; padding:16px; display:flex; flex-direction:column; gap:14px; }
   .hello { color:var(--muted); text-align:center; padding:12px 8px; }
@@ -105,7 +108,8 @@
   </section>
 
   <section id="chat" hidden>
-    <div id="filebar"><span aria-hidden="true">📄</span><span class="name" id="fname"></span><span id="fsize"></span><button type="button" id="change">تغيير الملف</button></div>
+    <div id="filebar"><span aria-hidden="true">📄</span><span class="name" id="fname"></span><span id="fsize"></span><span class="xnames" id="xnames"></span><button type="button" id="addfile">＋ ملف تاني</button><button type="button" id="change">تغيير الملف</button></div>
+    <input type="file" id="file2" accept=".csv,.xlsx" hidden>
     <div id="thread" role="log" aria-live="polite">
       <div class="hello" id="hello">الجدول جاهز. اسألي أي حاجة عنه 👇</div>
     </div>

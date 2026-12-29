@@ -23,13 +23,15 @@ MAX_OUT_BYTES = 2_000_000
 DEFAULT_TIMEOUT = 20
 
 _RUNNER = Path(__file__).with_name("_code_child.py")
+FROZEN_FLAG = "--govshield-code-child"
 
 
 def _fail(code: str, line: int = 0) -> dict:
     return {"ok": False, "code": code, "line": line}
 
 
-def run_code(src: str, df, *, timeout: int = DEFAULT_TIMEOUT, python: str | None = None) -> dict:
+def run_code(src: str, df, extras: dict | None = None, *, timeout: int = DEFAULT_TIMEOUT,
+             python: str | None = None) -> dict:
     """{"ok": True, "columns": [...], "rows": [[...]], "truncated": bool} or {"ok": False, "code": ..., "line": n}."""
     issues = check_code(src)
     if issues:
@@ -37,14 +39,22 @@ def run_code(src: str, df, *, timeout: int = DEFAULT_TIMEOUT, python: str | None
     with tempfile.TemporaryDirectory(prefix="govshield-code-") as tmp:
         tmpdir = Path(tmp)
         (tmpdir / "df.pkl").write_bytes(pickle.dumps(df, protocol=4))
+        if extras:
+            (tmpdir / "extras.pkl").write_bytes(pickle.dumps(dict(extras), protocol=4))
         (tmpdir / "code.py").write_text(src, encoding="utf-8")
         env = {"PYTHONIOENCODING": "utf-8", "PYTHONDONTWRITEBYTECODE": "1"}
         for k in ("SYSTEMROOT", "SYSTEMDRIVE", "TEMP", "TMP"):      # Windows needs these to start python
             if os.environ.get(k):
                 env[k] = os.environ[k]
+        if getattr(sys, "frozen", False):
+            # Packaged exe: sys.executable is GovShield.exe, not python. The exe runs the child script when it is
+            # started with this flag (see windows-pilot/launch.py); the child itself is the same checked script.
+            cmd = [sys.executable, FROZEN_FLAG, str(_RUNNER), str(tmpdir), str(MAX_ROWS), str(MAX_COLS)]
+        else:
+            cmd = [python or sys.executable, "-I", str(_RUNNER), str(tmpdir), str(MAX_ROWS), str(MAX_COLS)]
         try:
             proc = subprocess.run(
-                [python or sys.executable, "-I", str(_RUNNER), str(tmpdir), str(MAX_ROWS), str(MAX_COLS)],
+                cmd,
                 cwd=tmp, env=env, capture_output=True, timeout=timeout, stdin=subprocess.DEVNULL,
             )
         except subprocess.TimeoutExpired:
