@@ -145,7 +145,7 @@ class NameRecognizer(Recognizer):
             s, e, w = m.start(), m.end(), norm_ar(m.group())
             # واو العطف اللازقة: "وأحمد" -> "أحمد" و"وأبو" -> "أبو"
             if (w not in FIRST_NAMES and w not in KUNYA and w.startswith("\u0648")
-                    and (w[1:] in FIRST_NAMES or w[1:] in KUNYA)):
+                    and (w[1:] in FIRST_NAMES or w[1:] in KUNYA or _is_abd_compound(w[1:]))):
                 s, w = s + 1, w[1:]
             # "وعبدالرحمن" / "وعبدالله": واو العطف لازقة في اسم "عبد..." (كانت بتفوّت الاسم كله)
             if (w not in FIRST_NAMES and w.startswith("\u0648") and _is_abd_compound(w[1:])

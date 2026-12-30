@@ -24,3 +24,12 @@ llm.env
 
 # Delivery copies from WhatsApp. Never committed.
 _incoming/
+
+all.jsonl
+report.json
+report.md
+tests/dataset/
+
+.venv/
+.venv-gliner/
+__pycache__/
