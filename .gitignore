@@ -32,7 +32,4 @@ tests/dataset/
 
 .venv/
 .venv-gliner/
-govshield_data/
-engine-data/
 __pycache__/
-govshield/
