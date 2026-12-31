@@ -100,7 +100,9 @@ def find_latin_names(text):
     while i < len(words):
         s, e, w = words[i]
         lw = w.lower().strip("'-")
-        if lw not in LATIN_FIRST:
+        introduced = (lw not in LATIN_FIRST and lw not in LATIN_INTRO_STOP and len(lw) > 1
+                      and LATIN_INTRO.search(text[max(0, s - 40):s]) is not None)
+        if lw not in LATIN_FIRST and not introduced:
             i += 1
             continue
         j = i
@@ -112,7 +114,7 @@ def find_latin_names(text):
                 break
         multi = j > i
         titled = i > 0 and words[i - 1][2].lower() in LATIN_TITLES and text[words[i - 1][1]:s].strip(" :.") == ""
-        if multi or titled:
+        if multi or titled or introduced:
             conf = 0.85
         elif STRICT_NAMES and lw not in LATIN_AMBIGUOUS:
             conf = 0.6
@@ -124,6 +126,34 @@ def find_latin_names(text):
             out.append((s, words[j][1], conf))
         i = j + 1
     return out
+
+
+# "اسمي ..." / "my name is ...": the next word is a name even when no list knows it (a rare name, or a name that
+# speech-to-text misspelled: "منا" for "منى").
+INTRO_SURE = {"اسمي"}
+# "اسمه تقرير" can be a file: after these the unknown word counts only when a known name follows it.
+INTRO_MAYBE = {"اسمه", "اسمها", "الاسم", "اسم"}
+INTRO_STOP = {norm_ar(w) for w in """
+هو هي مش ليس في من على عن ده دي هنا موجود مكتوب متسجل مسجل بالكامل الكامل كامل الاول الاخير الثلاثي الرباعي
+الحقيقي بالعربي بالانجليزي كان كانت لو بس كمان ايضا يا الاستاذ الاستاذة الدكتور الدكتورة المهندس المهندسة
+""".split()}
+LATIN_INTRO = re.compile(r"\bmy\s+(?:full\s+)?name(?:\s+is|['\u2019]s)\s+$", re.IGNORECASE)
+LATIN_INTRO_STOP = {"not", "on", "in", "the", "a", "an", "also", "mr", "mrs", "ms", "miss", "dr", "eng", "prof",
+                    "missing", "wrong", "written", "misspelled", "spelled", "there", "here", "still", "listed"}
+
+
+def _mark_introduced(words, text):
+    """Give the unknown word after an introduction the same mark as a known name ("عبد")."""
+    for i in range(1, len(words)):
+        s, e, w = words[i]
+        cue = words[i - 1][2]
+        if (w in FIRST_NAMES or w in KUNYA or w in TITLES or w in INTRO_STOP or len(w) < 2
+                or text[words[i - 1][1]:s].strip(" :\t") or "\n" in text[words[i - 1][1]:s]):
+            continue
+        followed = (i + 1 < len(words) and words[i + 1][2] in FIRST_NAMES and _adjacent(text, e, words[i + 1][0]))
+        if cue in INTRO_SURE or (cue in INTRO_MAYBE and followed):
+            words[i] = (s, e, "عبد")
+    return words
 
 
 def _adjacent(text, a_end, b_start):
@@ -178,7 +208,7 @@ class NameRecognizer(Recognizer):
             else:
                 merged2.append(cur)
                 k += 1
-        words = [tuple(w) for w in merged2]
+        words = _mark_introduced([tuple(w) for w in merged2], text)
 
         results = []
         i = 0
