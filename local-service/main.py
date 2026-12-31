@@ -23,6 +23,8 @@ os.environ.setdefault("GOVSHIELD_GLINER_MODEL", "GannaEslam38/govshield-gliner-p
 import pipeline  # noqa: E402
 # Uploaded files: same engines, routing lives in file_protect.py
 from file_protect import Blocked, protect_file_bytes  # noqa: E402
+import local_calc  # noqa: E402  (hidden-number arithmetic, done locally)
+import chat_code  # noqa: E402  (code a chat site wrote, run on the real table here)
 
 # Extension policy: a plain secret (password, token) is REMOVED and the message continues;
 # private keys and cloud keys BLOCK the whole message. GOVSHIELD_POLICY (if set) overrides.
@@ -91,6 +93,11 @@ class ProtectRequest(BaseModel):
     # The caller needs the map to put the original values back into the streamed
     # reply. Off by default: the map holds the original values.
     include_mapping: bool = False
+
+
+class RunCodeRequest(BaseModel):
+    session_id: str = Field(min_length=1, max_length=64)
+    code: str = Field(min_length=1, max_length=8000)
 
 
 class RestoreRequest(BaseModel):
@@ -175,10 +182,22 @@ def protect_text(req: ProtectRequest, x_govshield_token: str | None = Header(def
                 with _LOCK:
                     _close(req.session_id)
             return {"status": "blocked", "outbound_allowed": False, "reason": result["reason"]}
-        safe_texts.append(result["safe_text"])
+        safe_text, calc_map = local_calc.add_hint(t, result["safe_text"], pid, pipeline)
+        safe_texts.append(safe_text)
         count += result["count"]
         if req.include_mapping:
             mapping.update(result["mapping"])
+            mapping.update(calc_map)
+
+    with _LOCK:                                              # a table was attached in this session: tell the site
+        entry = SESSIONS.get(req.session_id)                 # how to answer a calculation (one code block)
+        tables = list(entry.get("tables", [])) if entry else []
+    print("[chat-code] text: %d table(s) in this session%s" % (len(tables), ", hint added" if tables else ", no hint"), flush=True)
+    if tables:
+        for i in range(len(safe_texts) - 1, -1, -1):
+            if safe_texts[i].strip():
+                safe_texts[i] += chat_code.hint_for(tables)
+                break
 
     payload = {
         "status": "protected",
@@ -231,10 +250,21 @@ async def protect_file(
         return {"status": "blocked", "outbound_allowed": False,
                 "reason": "error: %s" % type(exc).__name__}
 
+    real_table = None
+    if result["kind"] in ("csv", "xlsx", "text"):            # keep the REAL table in memory for code runs
+        want = {"csv": ".csv", "xlsx": ".xlsx", "text": ".txt"}[result["kind"]]
+        fname = file.filename or ""
+        if not fname.lower().endswith(want) and not (want == ".txt" and fname.lower().endswith(".csv")):
+            print("[chat-code] file name ext %r does not match kind %s; using table%s" % (os.path.splitext(fname)[1][:8], result["kind"], want), flush=True)
+            fname = "table" + want                 # the site may send a name without the real extension
+        real_table = await run_in_threadpool(chat_code.load_table, fname, raw)
     with _LOCK:
         entry = SESSIONS.get(session_id)
         if entry is not None:
             entry.setdefault("files", {}).update(result["mapping"])
+            if real_table is not None:
+                chat_code.remember(entry, real_table, file.filename or "")
+    print("[chat-code] file kind=%s table_loaded=%s" % (result["kind"], real_table is not None), flush=True)
     return {
         "status": "protected",
         "outbound_allowed": True,
@@ -247,6 +277,32 @@ async def protect_file(
         "mapping": result["mapping"],
         "notes": result["notes"],
     }
+
+
+@app.post("/api/v1/chat/run-code")
+async def chat_run_code(req: RunCodeRequest, x_govshield_token: str | None = Header(default=None)):
+    """Run the code a chat site wrote on the real table of this session (kept in memory only).
+    The code is checked and runs in the same locked-down child process as the table agent."""
+    check_token(x_govshield_token)
+    with _LOCK:
+        entry = SESSIONS.get(req.session_id)
+        tables = list(entry.get("tables", [])) if entry else []
+        pid = entry["pid"] if entry else None
+        if entry:
+            entry["last"] = _clock()
+    if not tables:
+        return {"ok": False, "code": "NO_TABLE", "line": 0}
+    code = chat_code.restore_tokens(req.code, lambda tok: pipeline._vault(pid).reveal(tok))
+    res = await run_in_threadpool(chat_code.run, code, tables)
+    new_df = res.pop("_new_df", None)
+    if new_df is not None:                                   # the code changed the table: keep it for the next request
+        with _LOCK:
+            entry = SESSIONS.get(req.session_id)
+            if entry and entry.get("tables") and entry["tables"][0] is tables[0]:
+                entry["tables"][0] = new_df
+    if res.get("ok"):
+        return {k: res.get(k) for k in ("ok", "columns", "rows", "truncated", "charts", "output", "title", "style")}
+    return {"ok": False, "code": res.get("code", "RUNTIME_ERROR"), "line": res.get("line", 0)}
 
 
 @app.get("/api/v1/data/status")

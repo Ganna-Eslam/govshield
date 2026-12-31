@@ -54,6 +54,7 @@ DEFAULT_ACTIONS = {
     "EMPLOYEE_ID": Action.TOKEN,
     "SOCIAL_INS": Action.TOKEN,
     "SALARY": Action.TOKEN,
+    "AMOUNT": Action.TOKEN,
     "CASE_NO": Action.TOKEN,
     "LICENSE_NO": Action.TOKEN,
 }

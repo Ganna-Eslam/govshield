@@ -32,8 +32,19 @@ SOCIAL_INS = ContextRecognizer(
 
 SALARY = ContextRecognizer(
     "SALARY",
-    r"(?:المرتب|الراتب|مرتبه|راتبه|مرتبها|راتبها|salary)"
+    r"(?:(?:ال)?(?:مرتب|راتب)(?:ي|ك|ه|ها|نا|كم|هم)?|salary|salaries|wage|wages)"
     r"[^\d\n]{0,15}?(?<![\d.,])(\d{1,3}(?:[,\u066C]\d{3})+(?:\.\d{1,2})?|\d{3,9}(?:\.\d{1,2})?)(?![\d])",
+    pack="hr")
+
+# Pay words other than "salary" (I earn 5000, بقبض 5000, income 3000$, 10k bonus). A price with a currency
+# but no pay word ("4,200 EGP for 3 items") is NOT sensitive and stays visible. Same type as SALARY.
+SALARY_PAY = ContextRecognizer(
+    "SALARY",
+    r"(?:\b(?:earn|earns|earning|earned|income|bonus|paid\s+me|pays?\s+me)\b|\u0628\u0642\u0628\u0636|\u0628\u064a\u0642\u0628\u0636|"
+    r"\u0628\u062a\u0642\u0628\u0636|\u0628\u064a\u0623\u062e\u062f|\u0628\u064a\u0627\u062e\u062f|\u0628\u0623\u062e\u062f|\u0628\u0627\u062e\u062f|"
+    r"\u062f\u062e\u0644\u064a?|\u0627\u062c\u0631\u064a?|\u0623\u062c\u0631\u064a?|\u0645\u0643\u0627\u0641\u0623\u0629|\u0628\u0648\u0646\u0635)"
+    r"[^\d\n]{0,15}?[$\u20ac\u00a3]?\s?(?<![\d.,])"
+    r"(\d{1,3}(?:[,\u066C]\d{3})+(?:\.\d{1,2})?[kKmM]?|\d{3,9}(?:\.\d{1,2})?[kKmM]?|\d{1,3}(?:\.\d)?[kK])(?![\dA-Za-z])",
     pack="hr")
 
 # ---------------- gov ----------------
@@ -48,4 +59,4 @@ LICENSE_NO = ContextRecognizer(
     r"driving\s*licen[sc]e|licen[sc]e\s*(?:no|number))"
     + _GAP + _NUM % "6,12", pack="gov")
 
-PACK_RECOGNIZERS = [MRN, HEALTH_INS, EMPLOYEE_ID, SOCIAL_INS, SALARY, CASE_NO, LICENSE_NO]
+PACK_RECOGNIZERS = [MRN, HEALTH_INS, EMPLOYEE_ID, SOCIAL_INS, SALARY, SALARY_PAY, CASE_NO, LICENSE_NO]

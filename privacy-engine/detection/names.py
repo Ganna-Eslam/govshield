@@ -130,6 +130,18 @@ def _adjacent(text, a_end, b_start):
     return text[a_end:b_start].strip() == ""
 
 
+_PREP_NEXT = re.compile(r"\s+(?:ال|[0-9\u0660-\u0669%])")
+
+
+def _is_preposition(text: str, start: int, end: int) -> bool:
+    """"علي" الحرف (على) مش الاسم: مكتوبة بالألف المقصورة، أو جاية قبل "ال..." أو رقم
+    ("زوّد علي الرواتب 20%"). كلمة لوحدها بس، وأي اسم قبلها أو لقب بيخليها اسم (بيتفحص برّه)."""
+    raw = text[start:end]
+    if raw.endswith("\u0649"):
+        return True
+    return bool(_PREP_NEXT.match(text, end))
+
+
 def _is_abd_compound(w: str) -> bool:
     """عبدالله / عبدالرحمن / عبدالعزيز... (مكتوبة ملزوقة)."""
     return w.startswith("عبد") and len(w) >= 6
@@ -206,6 +218,10 @@ class NameRecognizer(Recognizer):
                 titled = (i > 0 and words[i - 1][2] in TITLES
                           and _adjacent(text, words[i - 1][1], words[i][0]))
                 multi = (j - i + 1) >= 2
+                if (not multi and not titled and words[i][2] == "علي"
+                        and _is_preposition(text, words[i][0], words[i][1])):
+                    i = j + 1                 # "علي" حرف جر في الجملة، مش اسم
+                    continue
                 firm = any(words[x][2] not in AMBIGUOUS for x in range(i, j + 1))
                 if multi or titled:
                     conf = 0.85
