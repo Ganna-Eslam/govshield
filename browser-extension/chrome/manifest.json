@@ -49,6 +49,17 @@
         "https://claude.ai/*"
       ],
       "js": [
+        "chat-code.js"
+      ],
+      "run_at": "document_idle"
+    },
+    {
+      "matches": [
+        "https://chatgpt.com/*",
+        "https://gemini.google.com/*",
+        "https://claude.ai/*"
+      ],
+      "js": [
         "agent-launcher.js"
       ],
       "run_at": "document_start",

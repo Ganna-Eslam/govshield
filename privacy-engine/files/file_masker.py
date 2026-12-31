@@ -60,7 +60,9 @@ _RULES_RAW = [
     ("IBAN", ["iban", "bank account", "account number", "acct", "حساب بنكي", "رقم حساب"]),
     ("PHONE", ["phone", "mobile", "tel", "telephone", "cell", "whatsapp", "تليفون",
                "هاتف", "موبايل", "موبيل", "جوال", "محمول", "واتساب"]),
-    ("ADDRESS", ["address", "addr", "عنوان", "محل اقامة", "محل سكن", "اقامة"]),
+    # a city or governorate column is an address too: a bare "Tanta" in a cell is not caught by the free-text detector
+    ("ADDRESS", ["address", "addr", "city", "town", "governorate", "district", "عنوان", "محل اقامة", "محل سكن", "اقامة",
+                 "مدينة", "المدينة", "محافظة", "المحافظة", "منطقة", "المنطقة"]),
     # money columns: the header says what the numbers are, so they are masked as that (not guessed as an address).
     # They come before PERSON so "راتب الموظف" is a salary column, not a person column.
     ("SALARY", ["salary", "salaries", "wage", "wages", "payroll", "income", "compensation",

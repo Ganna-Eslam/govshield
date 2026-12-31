@@ -533,3 +533,34 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
            (err) => sendResponse({ error: String((err && err.message) || err) }));
   return true;
 });
+
+// ------------------------------------------------------------------ chat code
+// A chat site wrote python for a calculation on the attached table. chat-code.js sends it here, and
+// the local service runs it on the real table kept in memory for this session. Only the code goes out.
+const RUN_CODE_URL = "http://127.0.0.1:8000/api/v1/chat/run-code";
+chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
+  if (!msg || msg.type !== "govshield.runCode" || typeof msg.code !== "string") return;
+  if (sender && sender.id !== chrome.runtime.id) return;
+  (async () => {
+    const body = { session_id: await serviceSession(), code: msg.code.slice(0, 8000) };
+    const token = await getServiceToken();
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 60000);
+    try {
+      const res = await fetchPaired(RUN_CODE_URL, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(body),
+        signal: ctrl.signal
+      }, token);
+      if (!res.ok) return { ok: false, code: "SERVICE_" + res.status };
+      return await res.json();
+    } finally {
+      clearTimeout(timer);
+    }
+  })().then(
+    (result) => sendResponse({ result }),
+    () => sendResponse({ result: { ok: false, code: "UNREACHABLE" } })
+  );
+  return true;
+});

@@ -103,7 +103,13 @@
     }, () => { /* the assistant can still be used by hand */ });
   }
 
+  // The panel no longer opens by itself when a sensitive table is attached: it covered the chat and
+  // stopped the send. The table agent stays one click away on its button; the chat itself now answers
+  // table questions through chat-code.js.
+  const AUTO_OPEN = false;
+
   async function inspect(f) {
+    if (!AUTO_OPEN) return;
     if (!TABLE.test(f.name || "") || f.size === 0 || f.size > MAX_BYTES) return;
     const key = f.name + ":" + f.size, now = Date.now();
     if (seen.has(key) && now - seen.get(key) < 60000) return;
