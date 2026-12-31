@@ -1,5 +1,5 @@
 ﻿# Core UI + text/CSV/Excel pipeline (Streamlit app)
-streamlit>=1.40.0
+streamlit>=1.69.0
 pandas
 openpyxl>=3.1.5
 lxml>=5.0               # DOCX masking (privacy-engine/files/docx_masker.py)

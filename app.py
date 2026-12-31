@@ -16,6 +16,7 @@ from pathlib import Path
 import pandas as pd
 import streamlit as st
 
+import video_tab
 from ui_i18n import LANG_NAMES, LANGS, get_lang, labels, rtl_css, t
 
 from core.config import POLICY
@@ -393,6 +394,7 @@ def _clear_session() -> None:
     for k in ("mapping", "text_result", "text_restored", "ai_reply", "file_result", "file_restored",
               "txt_upload_error", "image_vault", "ocr_result"):
         st.session_state.pop(k, None)
+    video_tab.clear_state(st.session_state)
 
 
 # ================================================================== UI: Tab 1 (Text)
@@ -869,14 +871,17 @@ def main() -> None:
     if css:
         st.markdown(css, unsafe_allow_html=True)
     st.title(t("app.title"))
-    t1, t2, t3, t4, t6, t5 = st.tabs([t("tabs.text"), t("tabs.guard"), t("tabs.image"),
-                                      t("tabs.reversible"), t("tabs.qa"), t("tabs.about")])
+    t1, t2, t3, t7, t4, t6, t5 = st.tabs([t("tabs.text"), t("tabs.guard"), t("tabs.image"), t("tabs.video"),
+                                          t("tabs.reversible"), t("tabs.qa"), t("tabs.about")])
     with t1:
         tab_text()
     with t2:
         tab_omnia_guard()
     with t3:
         tab_image()
+    with t7:
+        video_tab.render(st, t, run_pipeline if ENGINE_AVAILABLE else None,
+                         lambda reply: pipeline.restore_text(reply, ensure_session()))
     with t4:
         tab_reversible_file()
     with t6:

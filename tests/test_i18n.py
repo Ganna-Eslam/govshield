@@ -8,7 +8,7 @@ import pytest
 from ui_i18n import LANGS, STRINGS, placeholders, rtl_css, t
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
-UI_FILES = [ROOT / "app.py", ROOT / "table_qa.py"]
+UI_FILES = [ROOT / "app.py", ROOT / "table_qa.py", ROOT / "video_tab.py"]
 SOURCE = "\n".join(p.read_text(encoding="utf-8") for p in UI_FILES if p.exists())
 
 # Streamlit calls whose first argument (or label=) is text the user reads
