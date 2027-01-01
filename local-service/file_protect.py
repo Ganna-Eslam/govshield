@@ -109,6 +109,7 @@ MAX_SEAL_PASSES = 4
 KIND_TEXT = "text"
 KIND_XLSX = "xlsx"
 KIND_DOCX = "docx"
+KIND_PPTX = "pptx"
 KIND_CSV = "csv"
 KIND_PDF_TEXT = "pdf_text"
 KIND_PDF_OCR = "pdf_ocr"
@@ -144,6 +145,8 @@ def kind_of(mime: str, raw: bytes) -> str:
     if head.startswith((b"PK\x03\x04", b"PK\x05\x06")):
         if _looks_like_xlsx(raw):
             return KIND_XLSX
+        if _looks_like_pptx(raw):
+            return KIND_PPTX
         return KIND_DOCX if _looks_like_docx(raw) else "archive"
     if head.startswith(b"\xd0\xcf\x11\xe0"):
         return "ole2"                   # old .xls, or an encrypted .xlsx
@@ -203,6 +206,15 @@ def _looks_like_docx(raw: bytes) -> bool:
         with zipfile.ZipFile(io.BytesIO(raw)) as zf:
             names = set(zf.namelist())
         return "[Content_Types].xml" in names and "word/document.xml" in names
+    except Exception:
+        return False
+
+
+def _looks_like_pptx(raw: bytes) -> bool:
+    try:
+        with zipfile.ZipFile(io.BytesIO(raw)) as zf:
+            names = set(zf.namelist())
+        return "[Content_Types].xml" in names and "ppt/presentation.xml" in names
     except Exception:
         return False
 
@@ -644,6 +656,174 @@ def _protect_docx(raw: bytes):
     notes = ["%d paragraph(s) changed, %d picture(s) blanked, comment authors and document properties cleared"
              % (res.paragraphs_changed, res.images_blanked)]
     return res.data, mapping, sum(res.counts.values()), notes
+
+
+# ---------------------------------------------------------------- pptx
+_PPTX_KEEP = re.compile(
+    r"\[Content_Types\]\.xml|(?:.*/)?_rels/[^/]*\.rels|ppt/(?:presentation|presProps|viewProps|tableStyles)\.xml"
+    r"|ppt/(?:slides|slideLayouts|slideMasters|notesSlides|notesMasters|handoutMasters|theme|diagrams)/[^/]+\.xml"
+    r"|docProps/(?:core|app|custom)\.xml")
+_PPTX_PICTURE = re.compile(r"ppt/media/[^/]+\.(?:png|jpe?g|bmp|tiff?|gif|webp)", re.IGNORECASE)
+# hold no slide content, so they are removed instead of refusing the file
+_PPTX_DROP = re.compile(r"docProps/thumbnail\.\w+|ppt/printerSettings/.*|ppt/revisionInfo\.xml|ppt/changesInfos/.*")
+_PPTX_TOKEN = re.compile(r"(<a:t(?:\s[^>]*)?>)([^<]*)(</a:t>)|</a:p>|<a:br\b|<a:tab\b")
+_PPTX_SEP = "\n\u00a7\u00a7\u00a7\n"
+_PPTX_EMPTY_PROPS = {
+    "docProps/core.xml": '<cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties"/>',
+    "docProps/app.xml": '<Properties xmlns="http://schemas.openxmlformats.org/officeDocument/2006/extended-properties"/>',
+    "docProps/custom.xml": '<Properties xmlns="http://schemas.openxmlformats.org/officeDocument/2006/custom-properties"/>',
+}
+
+
+def _protect_pptx_picture(name: str, data: bytes, vault_of):
+    """One picture, the same engine as a picture uploaded on its own. It is always saved again,
+    so EXIF data (place, camera, author) does not travel. Returns (bytes, was it masked)."""
+    from PIL import Image, ImageChops
+
+    try:
+        with Image.open(io.BytesIO(data)) as im:
+            fmt = im.format
+            if getattr(im, "n_frames", 1) > 1:
+                raise Blocked("an animated picture in the presentation cannot be masked")
+            if im.width * im.height > MAX_IMAGE_PIXELS:
+                raise Blocked("a picture in the presentation is too large to mask")
+            im.load()
+            original = im.copy()
+    except Blocked:
+        raise
+    except Exception:
+        raise Blocked("a picture in the presentation could not be read")
+
+    result, masked = original, False
+    if _worth_ocr(*original.size):
+        import ocr_engine
+
+        ready, reason = ocr_engine.ocr_ready()
+        if not ready:
+            raise Blocked("OCR is not available on this machine: " + reason)
+        flat = _decode_picture(data)
+        try:
+            protected, _types = ocr_engine.protect_image_obj(flat, mode="token", vault=vault_of())
+        except ocr_engine.OcrBlocked as exc:
+            if "no readable text" not in str(exc):      # a drawing or a photo: nothing to mask
+                raise Blocked("a picture in the presentation was stopped: %s" % exc)
+        except Exception as exc:
+            raise Blocked("a picture in the presentation could not be protected (%s)" % type(exc).__name__)
+        else:
+            if ImageChops.difference(flat, protected.convert("RGB")).getbbox() is not None:
+                result, masked = protected.convert("RGB"), True
+
+    if fmt == "JPEG" and result.mode not in ("RGB", "L"):
+        result = result.convert("RGB")
+    result.info.pop("exif", None)
+    buf = io.BytesIO()
+    result.save(buf, fmt, **({"quality": 90} if fmt in ("JPEG", "WEBP") else {}))
+    return buf.getvalue(), masked
+
+
+def _protect_pptx(raw: bytes):
+    """Slide, notes, layout and SmartArt text is masked as text, pictures as pictures. What cannot
+    be read (charts, video, embedded files, comments, EMF/SVG) refuses the whole file."""
+    _check_zip_bomb(raw, "PowerPoint")
+    parts, pictures = {}, {}
+    with zipfile.ZipFile(io.BytesIO(raw)) as zf:
+        for info in zf.infolist():
+            name = info.filename
+            if info.is_dir() or _PPTX_DROP.fullmatch(name):
+                continue
+            if _PPTX_PICTURE.fullmatch(name):
+                pictures[name] = zf.read(info)
+                continue
+            if not _PPTX_KEEP.fullmatch(name):
+                raise Blocked("this presentation has charts, comments, video, embedded files or "
+                              "vector pictures (EMF, WMF, SVG), which GovShield cannot read yet")
+            try:
+                parts[name] = zf.read(info).decode("utf-8-sig")
+            except UnicodeDecodeError:
+                raise Blocked("this presentation has a part that is not UTF-8")
+    if len(pictures) > MAX_IMAGES_OCR:
+        raise Blocked("this presentation has more than %d pictures" % MAX_IMAGES_OCR)
+
+    # one segment = the runs of one line, joined, because PowerPoint splits a number across runs
+    segments = []                                   # (part name, [regex matches])
+    for name, xml in parts.items():
+        if name.endswith(".rels"):
+            # links can carry an email address or a token; dropped parts must not stay referenced
+            xml = re.sub(r"<Relationship\b[^>]*?/>", lambda m: (
+                "" if re.search(r"thumbnail|printerSettings|revisionInfo|changesInfo", m.group())
+                else re.sub(r'Target="[^"]*"', 'Target="about:blank"', m.group())
+                if 'TargetMode="External"' in m.group() else m.group()), xml)
+        elif name == "[Content_Types].xml":
+            xml = re.sub(r'<Override\b[^>]*PartName="/(?:docProps/thumbnail|ppt/printerSettings/'
+                         r'|ppt/revisionInfo|ppt/changesInfos/)[^>]*?/>', "", xml)
+        elif name in _PPTX_EMPTY_PROPS:
+            xml = _PPTX_EMPTY_PROPS[name]
+        else:
+            if re.search(r"<(?!a:)\w+:t[\s>]", xml):
+                raise Blocked("this presentation has equations or text GovShield cannot read")
+            xml = re.sub(r"<(?:p|dgm):cNvPr\b[^>]*>",   # alt text and shape names
+                         lambda m: re.sub(r'\s(name|descr|title)="[^"]*"', r' \1=""', m.group()), xml)
+            run = []
+            for m in _PPTX_TOKEN.finditer(xml):
+                if m.group(1):
+                    run.append(m)
+                elif run:
+                    segments.append((name, run))
+                    run = []
+            if run:
+                segments.append((name, run))
+        parts[name] = xml
+
+    texts = [html.unescape("".join(m.group(2) for m in run)) for _n, run in segments]
+    joined = _PPTX_SEP.join(texts)
+    if len(joined.encode("utf-8")) > MAX_TEXT_BYTES:
+        raise Blocked("this presentation has too much text")
+    mapping, by_value = {}, {}
+    safe, count = _mask_into(joined, mapping, by_value)     # the whole deck: detectors get context
+    masked_texts = safe.split(_PPTX_SEP)
+    if len(masked_texts) != len(texts):                     # a match crossed two lines: go line by line
+        mapping, by_value, count, masked_texts = {}, {}, 0, []
+        for t in texts:
+            piece, n = _mask_into(t, mapping, by_value)
+            masked_texts.append(piece)
+            count += n
+
+    edits = {}
+    for (name, run), old, new in zip(segments, texts, masked_texts):
+        if old != new:                              # unchanged lines keep their formatting
+            for k, m in enumerate(run):
+                value = html.escape(new, quote=False) if k == 0 else ""
+                edits.setdefault(name, []).append((m.start(2), m.end(2), value))
+    for name, changes in edits.items():
+        xml = parts[name]
+        for s, e, value in sorted(changes, reverse=True):
+            xml = xml[:s] + value + xml[e:]
+        parts[name] = xml
+
+    used = []
+
+    def vault_of():                                 # created only when a picture needs it
+        if not used:
+            used.append(_vault())
+            _seed_vault(used[0], mapping)
+        return used[0]
+
+    masked_pictures = 0
+    for name, data in pictures.items():
+        pictures[name], masked = _protect_pptx_picture(name, data, vault_of)
+        masked_pictures += masked
+    if used:
+        for token, value in used[0].mapping.items():
+            mapping.setdefault(token, value)
+
+    out = io.BytesIO()
+    with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as new_zip:
+        for name, xml in parts.items():
+            new_zip.writestr(name, xml.encode("utf-8"))
+        for name, data in pictures.items():
+            new_zip.writestr(name, data)
+    notes = ["%d picture(s) checked, %d masked" % (len(pictures), masked_pictures)]
+    return out.getvalue(), mapping, count + masked_pictures, notes
 
 
 # ---------------------------------------------------------------- pdf pictures
@@ -1207,6 +1387,159 @@ def _protect_webp(raw: bytes):
     return out, dict(vault.mapping), sum(types.values()), notes
 
 
+# ---------------------------------------------------------------- sql
+_SQL_LEX = re.compile(
+    r"(?P<skip>\s+|--[^\n]*|/\*[\s\S]*?\*/)"
+    r"|(?P<str>'(?:''|\\[\s\S]|[^'\\])*')"
+    r"|(?P<word>[^\s'(),;]+)"
+    r"|(?P<punct>[\s\S])")
+_SQL_SECRET_COL = re.compile(r"pass|pwd|secret|token|api_?key|pin_?code|cvv", re.IGNORECASE)
+
+
+def _sql_redact(text: str) -> str:
+    """A password inside VALUES (...) has no "password=" beside it: the column list says which
+    value it is. Anything that cannot be matched to a column stops the file."""
+    if re.search(r"(?im)^\s*COPY\s+.+\sFROM\s+stdin", text):
+        raise Blocked("this SQL dump uses COPY data, which GovShield cannot read safely")
+    toks = [(m.lastgroup, m.group(), m.start(), m.end())
+            for m in _SQL_LEX.finditer(text) if m.lastgroup != "skip"]
+    if any(kind == "punct" and val == "'" for kind, val, _s, _e in toks):
+        raise Blocked("this SQL file has an unclosed quote, so it was not sent")
+    vals = [t[1] for t in toks] + [""]
+    upper = [v.upper() for v in vals]
+    has_secret_col = bool(_SQL_SECRET_COL.search(text))
+    cuts, i = [], 0
+    while i < len(toks):
+        if upper[i] != "INTO" or not set(upper[max(0, i - 3):i]) & {"INSERT", "REPLACE"}:
+            i += 1
+            continue
+        j = i + 2                                   # after the table name
+        cols = []
+        if vals[j] == "(":
+            j += 1
+            while j < len(toks) and vals[j] != ")":
+                if vals[j] != ",":
+                    cols.append(vals[j].strip('`"[]'))
+                j += 1
+            j += 1
+        if upper[j] != "VALUES" or not cols:
+            if has_secret_col:
+                raise Blocked("an INSERT without a column list may hold a password, so the file was not sent")
+            i = j
+            continue
+        j += 1
+        while j < len(toks) and vals[j] == "(":     # one tuple per row
+            depth, col, cell = 1, 0, []
+            j += 1
+            while j < len(toks) and depth:
+                v = vals[j]
+                depth += (v == "(") - (v == ")")
+                if depth == 0 or (depth == 1 and v == ","):
+                    if col < len(cols) and _SQL_SECRET_COL.search(cols[col]):
+                        if len(cell) != 1:
+                            raise Blocked("a password column holds an expression, so the file was not sent")
+                        kind, value, s, e = cell[0]
+                        if value.upper() != "NULL":
+                            cuts.append((s + 1, e - 1) if kind == "str" else (s, e))
+                    col, cell = col + 1, []
+                else:
+                    cell.append(toks[j])
+                j += 1
+            if depth:
+                raise Blocked("this SQL file is cut in the middle of a row, so it was not sent")
+            if vals[j] == ",":
+                j += 1
+        i = j
+    for s, e in reversed(cuts):
+        text = text[:s] + "[[SECRET_REMOVED]]" + text[e:]
+    return text
+
+
+# ---------------------------------------------------------------- email
+def _eml_text(raw: bytes) -> str:
+    """The message as readable text. A base64 body is decoded first, or no detector sees inside it."""
+    import email
+    from email import policy as email_policy
+
+    msg = email.message_from_bytes(raw, policy=email_policy.default)
+    lines = ["%s: %s" % (h, msg[h]) for h in ("From", "To", "Cc", "Bcc", "Subject", "Date") if msg[h]]
+    plain, rich = [], []
+    for part in msg.walk():
+        if part.is_multipart():
+            continue
+        ctype = part.get_content_type()
+        if part.get_filename() or ctype not in ("text/plain", "text/html"):
+            raise Blocked("this email has an attachment or a picture; upload it on its own")
+        body = part.get_content()
+        if ctype == "text/html":
+            body = re.sub(r"(?is)<(script|style).*?</\1>|<[^>]+>", " ", body)
+            rich.append(html.unescape(body))
+        else:
+            plain.append(body)
+    if not (plain or rich):
+        raise Blocked("this email has no readable body")
+    return "\n".join(lines) + "\n\n" + "\n".join(plain or rich)
+
+
+def _protect_as_text(raw: bytes, what: str):
+    if len(raw) > MAX_TEXT_BYTES:
+        raise Blocked("this %s file is larger than %d bytes" % (what, MAX_TEXT_BYTES))
+    if what == "sql":
+        text = _sql_redact(_decode_text(raw)[0])
+    else:
+        text = _eml_text(raw)
+    safe, mapping, count = protect_text_document(text)
+    if what == "sql":
+        count += text.count("[[SECRET_REMOVED]]")
+    return safe.encode("utf-8"), mapping, count, []
+
+
+# ---------------------------------------------------------------- zip
+MAX_ZIP_FILES = 20
+_MEMBER_MIMES = {".csv": "text/csv", ".tsv": "text/tab-separated-values",
+                 ".sql": "application/sql", ".eml": "message/rfc822"}
+
+
+def _is_plain_zip(raw: bytes) -> bool:
+    """A zip of files, not a document that is a zip inside (ODF, EPUB, JAR, other Office files)."""
+    try:
+        with zipfile.ZipFile(io.BytesIO(raw)) as zf:
+            names = set(zf.namelist())
+    except Exception:
+        return False
+    return not names & {"[Content_Types].xml", "mimetype", "META-INF/MANIFEST.MF"}
+
+
+def _protect_zip(raw: bytes):
+    """Every file inside goes through the same masking as a single upload. One refusal refuses
+    the whole archive. File names are replaced, because a name can carry personal data."""
+    _check_zip_bomb(raw, "zip")
+    out, mapping, total = io.BytesIO(), {}, 0
+    with zipfile.ZipFile(io.BytesIO(raw)) as zf:
+        infos = [i for i in zf.infolist() if not i.is_dir()]
+        if not infos or len(infos) > MAX_ZIP_FILES:
+            raise Blocked("the zip must hold between 1 and %d files" % MAX_ZIP_FILES)
+        if any(i.flag_bits & 1 for i in infos):
+            raise Blocked("this zip is password-protected")
+        if sum(i.file_size for i in infos) > MAX_FILE_BYTES:
+            raise Blocked("the files inside the zip are larger than the upload limit")
+        with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as new:
+            for n, info in enumerate(infos, 1):
+                ext = os.path.splitext(info.filename)[1].lower()
+                if not re.fullmatch(r"\.[a-z0-9]{1,6}", ext):
+                    ext = ""
+                if ext == ".zip":
+                    raise Blocked("a zip inside a zip is not opened")
+                try:
+                    res = _protect_file_bytes(zf.read(info), _MEMBER_MIMES.get(ext, ""), "token", "file" + ext)
+                except Blocked as exc:
+                    raise Blocked("file %d in the zip (%s): %s" % (n, ext or "no extension", exc.reason))
+                new.writestr("file_%d%s" % (n, ext), res["bytes"])
+                mapping.update(res["mapping"])
+                total += res["count"]
+    return out.getvalue(), mapping, total, ["%d file(s) masked, names replaced with file_1..N" % len(infos)]
+
+
 # ---------------------------------------------------------------- entry point
 def protect_file_bytes(raw: bytes, mime: str = "", mode: str = "token", filename: str = "", tokenize=None,
                        session_id=None):
@@ -1235,8 +1568,24 @@ def _protect_file_bytes(raw: bytes, mime: str = "", mode: str = "token", filenam
 
     kind = kind_of(mime, raw)
     notes = []
+    ext_name = os.path.splitext(filename or "")[1].lower()
+    # only files that were refused before get a new route; whatever was accepted stays as it was
+    if kind == "other:message/rfc822":
+        kind = "eml"
+    elif kind in ("other:application/sql", "other:application/x-sql") and _looks_like_text(raw):
+        kind = "sql"
+    elif kind == "archive" and _is_plain_zip(raw):      # by content: the extension sends no file name
+        kind = "zip"
 
-    if kind == KIND_TEXT:
+    if kind in ("sql", "eml"):
+        out, mapping, count, notes = _protect_as_text(raw, kind)
+        out_mime = "text/plain"
+
+    elif kind == "zip":
+        out, mapping, count, notes = _protect_zip(raw)
+        out_mime = "application/zip"
+
+    elif kind == KIND_TEXT:
         out, mapping, count, notes = _protect_text(raw)
         out_mime = "text/plain"
 
@@ -1247,6 +1596,10 @@ def _protect_file_bytes(raw: bytes, mime: str = "", mode: str = "token", filenam
     elif kind == KIND_DOCX:
         out, mapping, count, notes = _protect_docx(raw)
         out_mime = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+
+    elif kind == KIND_PPTX:
+        out, mapping, count, notes = _protect_pptx(raw)
+        out_mime = "application/vnd.openxmlformats-officedocument.presentationml.presentation"
 
     elif kind == KIND_CSV:
         if len(raw) > MAX_TEXT_BYTES:
