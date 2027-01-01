@@ -40,6 +40,32 @@ ENABLED_PACKS = set(os.environ.get("GOVSHIELD_PACKS", "core,finance,hr,gov,healt
 # للتوافق: الـGUI كان بيغيّر detect.STRICT_NAMES. دلوقتي الحقيقي في names.STRICT_NAMES.
 STRICT_NAMES = names_mod.STRICT_NAMES
 
+class AssignedSecretRecognizer(Recognizer):
+    """قيمة السر اللي جاية بعد اسم متغير (JWT_SECRET=... / password for staging: ...).
+    بنرجّع القيمة بس، فاسم المتغير بيفضل مقروء."""
+    entity = "SECRET"
+    pack = "core"
+    pattern = re.compile(
+        r"(?P<key>password|passwd|pwd|secret|token|api[_\-]?key|access[_\-]?key"
+        r"|كلمة\s*(?:السر|المرور))(?![A-Za-z0-9])"
+        r"(?:[ \t]+for[ \t]+\w+)?"
+        r"[\"']?\s*[:=]\s*"
+        r"(?:\"(?P<dq>[^\"\n]+)\"|'(?P<sq>[^'\n]+)'|(?P<raw>[^\s\"',;]+))",
+        re.IGNORECASE)
+
+    def find(self, text, norm):
+        out = []
+        for m in self.pattern.finditer(norm):
+            group = next(g for g in ("dq", "sq", "raw") if m.group(g) is not None)
+            value = m.group(group)
+            if value.startswith(("[[", "\u2588", "$", "<", "os.", "process.")) or "(" in value:
+                continue                  # اتحجب قبل كده، أو كود مش قيمة
+            if m.group("key").lower() in ("secret", "token") and len(value) < 6:
+                continue
+            s, e = m.span(group)
+            out.append(Detection("SECRET", s, e, text[s:e], 0.9))
+        return out
+
 # ---------------- Registry ----------------
 REGISTRY: list[Recognizer] = [
     # core
@@ -52,9 +78,9 @@ REGISTRY: list[Recognizer] = [
     GlinerRecognizer(),                     # أسماء وعناوين (اختياري: GOVSHIELD_GLINER_MODEL)
     RegexRecognizer("SECRET", r"\bAKIA[0-9A-Z]{16}\b", pack="core", confidence=0.99),
     RegexRecognizer("SECRET", r"\bsk-[A-Za-z0-9_\-]{20,}", pack="core", confidence=0.95),
-    RegexRecognizer("SECRET",
-                    r"(?:password|passwd|pwd|كلمة\s*(?:السر|المرور))\s*[:=]\s*\S+",
-                    pack="core", confidence=0.9, flags=re.IGNORECASE),
+    AssignedSecretRecognizer(),
+    RegexRecognizer("SECRET", r"\b(?:gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{30,})",
+                    pack="core", confidence=0.99),
     # finance
     RegexRecognizer("CARD", r"(?<!\d)(?:\d[ \-]?){12,18}\d(?!\d)",
                     pack="finance", validator=luhn_ok, require_valid=True),

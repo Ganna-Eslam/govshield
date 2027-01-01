@@ -378,14 +378,42 @@ def test_private_key_blocks_the_file():
     assert "key" in body["reason"].lower()
 
 
-def test_zip_is_refused_as_unsupported():
-    buf = io.BytesIO()
+def test_zip_members_are_masked():
     import zipfile
+    buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w") as zf:
         zf.writestr("a.txt", "01012345678")
-    body = post_file(buf.getvalue(), name="bundle.zip", mime="application/zip").json()
-    assert body["status"] == "blocked"
-    assert "zip" in body["reason"].lower() or "archive" in body["reason"].lower()
+    out, _body = protected(post_file(buf.getvalue(), name="bundle.zip", mime="application/zip"))
+    with zipfile.ZipFile(io.BytesIO(out)) as zf:
+        assert b"01012345678" not in zf.read("file_1.txt")
+
+
+@pytest.mark.parametrize("mime", ["application/zip", "application/x-zip-compressed",
+                                  "application/octet-stream"])
+def test_zip_without_a_name_is_opened(mime):
+    import zipfile
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as zf:
+        zf.writestr("a.txt", "01012345678")
+    out, body = protected(post_file(buf.getvalue(), name="upload", mime=mime))
+    assert body["kind"] == "zip"
+    with zipfile.ZipFile(io.BytesIO(out)) as zf:
+        assert b"01012345678" not in zf.read("file_1.txt")
+
+
+def test_sql_password_column_is_removed():
+    sql = b"INSERT INTO u (phone, password) VALUES ('01012345678', 'Abc@12345');"
+    out, _body = protected(post_file(sql, name="d.sql", mime="application/sql"))
+    assert b"Abc@12345" not in out and b"01012345678" not in out
+
+
+def test_eml_base64_body_is_masked():
+    from email.message import EmailMessage
+    msg = EmailMessage()
+    msg["Subject"] = "call 01012345678"
+    msg.set_content("phone 01112345678", cte="base64")
+    out, _body = protected(post_file(msg.as_bytes(), name="m.eml", mime="message/rfc822"))
+    assert b"01012345678" not in out and b"01112345678" not in out
 
 
 def test_old_excel_is_refused():
@@ -532,3 +560,22 @@ def test_typed_text_refusal_carries_no_value():
     r = protect("password: hunter2-Secret-Value")
     assert r["status"] == "blocked", r
     assert "hunter2" not in r["reason"], r["reason"]
+
+
+def test_pptx_text_is_masked_and_a_picture_is_kept():
+    import zipfile
+    from PIL import Image
+    pic = io.BytesIO()
+    Image.new("RGB", (40, 40), "red").save(pic, "PNG")      # too small for OCR
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as zf:
+        zf.writestr("[Content_Types].xml", "<Types/>")
+        zf.writestr("ppt/presentation.xml", "<p/>")
+        zf.writestr("ppt/slides/slide1.xml", "<a:p><a:t>0101</a:t><a:t>2345678</a:t></a:p>")
+        zf.writestr("ppt/media/image1.png", pic.getvalue())
+    mime = "application/vnd.openxmlformats-officedocument.presentationml.presentation"
+    out, _body = protected(post_file(buf.getvalue(), name="deck.pptx", mime=mime))
+    with zipfile.ZipFile(io.BytesIO(out)) as zf:
+        xml = zf.read("ppt/slides/slide1.xml")
+        assert b"0101" not in xml and b"2345678" not in xml
+        assert "ppt/media/image1.png" in zf.namelist()

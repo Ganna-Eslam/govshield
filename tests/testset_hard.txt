@@ -53,7 +53,7 @@ mail me at {EMAIL|a h m e d @ g m a i l . c o m}
 Card {CARD|5555 5555 5555 4444} expires soon
 الحساب {IBAN|GB82WEST12345698765432}
 # --- أسرار ---
-{SECRET|password: Hunter2xyz99}
+password: {SECRET|Hunter2xyz99}
 مفتاح الدخول {SECRET|AKIAABCDEFGHIJKLMNOP}
 token = {SECRET|sk-abcdefghijklmnopqrstuvwxyz123456}
 {SECRET|postgres://admin:hunter2@db.internal:5432/app}

@@ -157,7 +157,7 @@ def test_secret_removed_permanently_with_redact_policy(tmp):
             flat = " ".join(" ".join(r) for r in back)
             check_no_leak(flat, SECRET_VALUES)
             assert back[1][1] == "29012345678901" and back[1][0] == "أحمد محمد"
-            assert back[1][2] == "[[SECRET_REMOVED]]" and back[3][3] == "[[SECRET_REMOVED]]"
+            assert back[1][2] == "[[SECRET_REMOVED]]" and back[3][3] == "password: [[SECRET_REMOVED]]"
         else:
             from openpyxl import load_workbook
             ws = load_workbook(restored).active
