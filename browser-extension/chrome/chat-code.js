@@ -18,7 +18,7 @@
     } else {
       src = (node.querySelector(".cm-content") || node).innerText || "";
     }
-    if (!src.trim() || src.length > 40000) { console.log("[GovShield chat-code] code box skipped: length " + src.length); return null; }
+    if (!src.trim() || src.length > 40000) { void ("[GovShield chat-code] code box skipped: length " + src.length); return null; }
     // the language label ("Python") sits in the header of the code box, above the code itself: look at the
     // wrappers around the code that hold little more than the code, never at the reply text around them
     let head = ((node.querySelector("code") && node.querySelector("code").className) || "") + " " + (node.className || "");
@@ -30,7 +30,7 @@
     head = head.toLowerCase();
     const looksPython = /\bdf\d?\b|\bresult\s*=|import (pandas|numpy)/.test(src);
     if (!looksPython && !/python|language-py|\bpy\b/.test(head)) {
-      console.log("[GovShield chat-code] code box skipped: not python (head=" + head.slice(0, 80).replace(/\s+/g, " ") + ")");
+      void ("[GovShield chat-code] code box skipped: not python (head=" + head.slice(0, 80).replace(/\s+/g, " ") + ")");
       return null;
     }
     // the box that holds the header and the code: hide it as a whole, never the reply around it
@@ -166,13 +166,13 @@
 
   function handle(node) {
     const c = codeOf(node);
-    console.log("[GovShield chat-code] handle: " + (c ? "python, " + c.src.length + " chars" : "not python / empty"));
+    void ("[GovShield chat-code] handle: " + (c ? "python, " + c.src.length + " chars" : "not python / empty"));
     if (!c) return;
     done.add(node);
     chrome.runtime.sendMessage({ type: "govshield.runCode", code: c.src }, (reply) => {
       if (chrome.runtime.lastError) return;
       const res = reply && reply.result;
-      console.log("[GovShield chat-code] reply: " + JSON.stringify(res && { ok: res.ok, code: res.code, rows: res.rows && res.rows.length }));
+      void ("[GovShield chat-code] reply: " + JSON.stringify(res && { ok: res.ok, code: res.code, rows: res.rows && res.rows.length }));
       if (!res) return;
       if (!res.ok && (res.code === "NO_TABLE" || res.code === "NO_RESULT")) return;   // no table, or code that only looks around (the site's own tool code)   // not a table chat: leave the reply as it is
       const item = { blk: c.blk, res, box: null };
@@ -198,7 +198,7 @@
   function scan() {
     if (writing()) { clearTimeout(timer); timer = setTimeout(scan, SETTLE_MS); return; }   // still writing
     const first = document.querySelector(".cm-content, pre code, pre");
-    console.log("[GovShield chat-code] scan: assistant msgs=" + document.querySelectorAll('[data-message-author-role="assistant"]').length
+    void ("[GovShield chat-code] scan: assistant msgs=" + document.querySelectorAll('[data-message-author-role="assistant"]').length
       + ", code box=" + (first ? chain(first) : "none"));
     const sel = "pre, .cm-editor";   // this ChatGPT build puts no author role on messages, so every code box is looked at
     document.querySelectorAll(sel).forEach((node) => {

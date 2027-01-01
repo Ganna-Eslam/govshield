@@ -31,7 +31,7 @@
   const TAG = "[GovShield spike]";
   const VERSION = "v5.17";
   const MODE = "service"; // "service" | "test"
-  const DEBUG = true; // temporary: per-rewrite path + length logging, and GET logging on conversation reads
+  const DEBUG = false; // set true only while debugging: per-rewrite path + length logging
   // How long one relayed call may wait. A text send or a map read is a local, fast
   // call. A file goes through OCR: a card measured 4.7 s on a fast machine and can
   // be several times that on a slow one, so it gets a generous limit. The service
@@ -78,6 +78,7 @@
   let extensionStale = false; // true once this page has outlived an extension reload
 
   function note() {
+    if (!DEBUG) return;
     try { console.log.apply(console, [TAG].concat(Array.prototype.slice.call(arguments))); } catch (e) { /* never break the page */ }
   }
 
@@ -124,7 +125,7 @@
     try {
       const u = new URL(url, location.href);
       if (isNoisy(u)) return;
-      console.log(TAG, kind, method, u.host + u.pathname, JSON.stringify(desc));
+      note(kind, method, u.host + u.pathname, JSON.stringify(desc));
     } catch (e) { /* never break the page */ }
   }
 
@@ -800,7 +801,7 @@
           const nb = new Blob([t.split(TRIGGER).join(REPLACEMENT)], { type: blob.type });
           sizeFix = { from: blob.size, to: nb.size };
           uploadTokens.set(REPLACEMENT, TRIGGER);
-          console.log(TAG, "TEST HOOK: upload content replaced, size " + blob.size + " -> " + nb.size);
+          note("TEST HOOK: upload content replaced, size " + blob.size + " -> " + nb.size);
           xs.call(xhr, nb);
         } else {
           xs.apply(xhr, args);
@@ -1321,7 +1322,7 @@
         const zmap = await getStoredMap(conversationId);
         if (!zmap.size) { note("download: the extension has no tokens for this conversation (it was reloaded, or Chrome was restarted, after they were made), so the file is left as it is"); return resp; }
         let z = null;
-        try { z = await restoreOfficeFile(got.bytes, zmap); } catch (e) { console.log("zip error", e && e.message); z = null; }
+        try { z = await restoreOfficeFile(got.bytes, zmap); } catch (e) { note("zip error", e && e.message); z = null; }
         if (!z) {
           note("download: " + (name || "the file") + " could not be opened here, so it is left as it is");
           return resp;
@@ -1390,7 +1391,7 @@
     } catch (e) {
       out.workerBuckets = "unavailable: " + ((e && e.message) || e);
     }
-    console.log(TAG, "diag " + JSON.stringify(out));
+    note("diag " + JSON.stringify(out));
     return out;
   }
 
@@ -1682,7 +1683,7 @@
               const raw = dataLine.slice(5).trim();
               try { d = shape(JSON.parse(raw)); } catch (e) { d = raw === "[DONE]" ? "[DONE]" : "string(" + raw.length + ") not-json"; }
             }
-            console.log(TAG, "sse", evLine ? evLine.trim() : "event:-", JSON.stringify(d));
+            note("sse", evLine ? evLine.trim() : "event:-", JSON.stringify(d));
             n++;
           }
         }
@@ -1714,7 +1715,7 @@
     return p.then((r) => {
       try {
         const ct = r.headers.get("content-type") || "";
-        console.log(TAG, "response", r.status, ct);
+        note("response", r.status, ct);
         if (/text\/event-stream/.test(ct)) observeSse(r);
         if (revealOn() && restoreMap && restoreMap.size > 0 && r.ok && r.body && /text\/event-stream/.test(ct)) {
           return wrapWithRestore(r, restoreMap);
@@ -1788,7 +1789,7 @@
             if (o && o.file_size === from) {
               o.file_size = to;
               if (fix && typeof o.file_name === "string") fix.name = o.file_name;
-              console.log(TAG, "claim_and_finish file_size adjusted " + from + " -> " + to);
+              note("claim_and_finish file_size adjusted " + from + " -> " + to);
               args = [input, Object.assign({}, init, { body: JSON.stringify(o) })];
             }
           }
@@ -1808,11 +1809,11 @@
       try {
         const t = maskConversation(convBody, uploadTokens);
         if (t.blocked) {
-          console.log(TAG, "TEST HOOK: send blocked");
+          note("TEST HOOK: send blocked");
           return Promise.reject(new TypeError("GovShield spike: blocked by test hook"));
         }
         if (t.replaced || t.adjusted) {
-          console.log(TAG, "TEST HOOK: replaced " + t.replaced + " part(s), adjusted " + t.adjusted + " attachment size(s)");
+          note("TEST HOOK: replaced " + t.replaced + " part(s), adjusted " + t.adjusted + " attachment size(s)");
           args = [input, Object.assign({}, init, { body: t.body })];
         }
         restoreMap = t.map;
@@ -1934,7 +1935,7 @@
   WebSocket.prototype.send = function (data) {
     try {
       const size = typeof data === "string" ? data.length : (data.byteLength || data.size || 0);
-      if (size > 70) console.log(TAG, "websocket.send", typeof data === "string" ? "string(" + size + ")" : "binary(" + size + " bytes)");
+      if (size > 70) note("websocket.send", typeof data === "string" ? "string(" + size + ")" : "binary(" + size + " bytes)");
     } catch (e) { /* ignore */ }
     return wsSend.apply(this, arguments);
   };
@@ -1973,5 +1974,5 @@
   } catch (e) { /* ignore */ }
 
   installRevealToggle();
-  console.log(TAG, VERSION + " loaded (mode=" + MODE + ", DEBUG=" + DEBUG + ")");
+  note(VERSION + " loaded (mode=" + MODE + ", DEBUG=" + DEBUG + ")");
 })();

@@ -252,5 +252,5 @@
   window.addEventListener("input", onInputEvent, true);
   window.addEventListener("drop", onDrop, true);
   window.addEventListener("paste", onPaste, true);
-  console.log("[GovShield guard] upload guard active on " + location.hostname);
+  void ("[GovShield guard] upload guard active on " + location.hostname);
 })();
