@@ -37,8 +37,8 @@
   // be several times that on a slow one, so it gets a generous limit. The service
   // worker stops its own file call at 140 s (background.js), so this sits above
   // that and only fires when the extension itself has stopped answering.
-  const SEND_TIMEOUT_MS = 25000;   // one text send, or one map read
-  const FILE_TIMEOUT_MS = 285000;  // one file through the service, OCR included
+  const SEND_TIMEOUT_MS = 95000;   // one text send, or one map read (must be longer than the extension's own 90 s)
+  const FILE_TIMEOUT_MS = 620000;  // one file through the service, OCR included
   const origFetch = window.fetch;
   const CONV_PATH = "/backend-api/f/conversation";
   const CONV_LIST_PATH = "/backend-api/conversations";
@@ -58,7 +58,7 @@
   const UPLOAD_PATH_RE = /\/files\/([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})\/raw$/;
   // The local service caps the file itself; this cap is only about how much can
   // travel base64 through the bridge without a visible stall.
-  const MAX_UPLOAD_BYTES = 5 * 1024 * 1024;
+  const MAX_UPLOAD_BYTES = 25 * 1024 * 1024;
   const TRIGGER = "PINEAPPLE";
   const REPLACEMENT = "[[PERSON_TEST]]";
   const BLOCK_WORD = "BLOCKME";
@@ -1081,7 +1081,7 @@
   // swapped for a local copy. Text and Office (xlsx/docx/pptx) files; any surprise leaves the original link alone.
   // The restored copy is made in the browser and never leaves it.
   // ---------------------------------------------------------------------------
-  const DL_MAX_BYTES = 5 * 1024 * 1024;
+  const DL_MAX_BYTES = 25 * 1024 * 1024;
   const DL_TEXT_RE = /\.(csv|tsv|txt|md|json|xml|html?|log|ya?ml|ini)$/i;
   const DL_MIME = { csv: "text/csv", tsv: "text/tab-separated-values", txt: "text/plain",
     md: "text/markdown", json: "application/json", xml: "application/xml", html: "text/html",

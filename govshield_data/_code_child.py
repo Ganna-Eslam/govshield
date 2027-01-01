@@ -83,16 +83,23 @@ def main():
                 setattr(o, n, getattr(mod, n))
         return o
 
-    pd = ns(pandas, ["DataFrame", "Series", "concat", "merge", "to_numeric", "to_datetime", "to_timedelta", "cut",
-                     "qcut", "pivot_table", "crosstab", "isna", "notna", "isnull", "notnull", "NaT", "Timestamp",
-                     "Timedelta", "get_dummies", "melt", "unique", "factorize", "date_range", "NA", "Categorical",
-                     "Grouper", "DateOffset", "Index", "MultiIndex", "wide_to_long", "isnull"])
-    np = ns(numpy, ["array", "arange", "where", "select", "nan", "inf", "isnan", "isfinite", "sum", "mean", "median",
-                    "std", "var", "min", "max", "abs", "sqrt", "log", "log10", "exp", "round", "floor", "ceil",
-                    "percentile", "quantile", "cumsum", "cumprod", "diff", "clip", "sign", "maximum", "minimum",
-                    "linspace", "unique", "argsort", "sort", "corrcoef", "polyfit", "polyval", "digitize", "histogram",
-                    "isin", "nansum", "nanmean", "nanmedian", "nanstd", "nanmin", "nanmax", "float64", "int64", "zeros",
-                    "ones", "power", "mod", "pi", "e"])
+    import types as _types
+
+    def ns_all(mod, deny):
+        """everything public in the module except files, options and sub-modules (the checker also refuses those names)"""
+        return ns(mod, [n for n in dir(mod) if not n.startswith("_") and n not in deny
+                        and not isinstance(getattr(mod, n), _types.ModuleType)])
+
+    pd = ns_all(pandas, {"eval", "options", "set_option", "get_option", "reset_option", "describe_option", "option_context",
+                         "ExcelWriter", "ExcelFile", "HDFStore", "show_versions", "test", "read_csv", "read_excel",
+                         "read_json", "read_pickle", "read_parquet", "read_feather", "read_hdf", "read_sql", "read_html",
+                         "read_xml", "read_clipboard", "read_table", "read_fwf", "read_orc", "read_sas", "read_spss",
+                         "read_stata", "read_sql_query", "read_sql_table", "read_gbq"})
+    pd.api = _types.SimpleNamespace(types=ns_all(pandas.api.types, set()))   # pd.api.types.is_numeric_dtype(...) and friends
+    np = ns_all(numpy, {"load", "loads", "save", "savez", "savez_compressed", "savetxt", "loadtxt", "genfromtxt", "fromfile",
+                        "fromregex", "memmap", "DataSource", "show_config", "show_runtime", "get_include", "test",
+                        "set_printoptions", "seterrcall", "geterrcall", "setbufsize", "getbufsize", "frombuffer", "recfromcsv",
+                        "recfromtxt", "ndfromtxt", "mafromtxt", "lookfor", "info", "source", "who", "fromstring"})
     mathns = ns(math, [n for n in dir(math) if not n.startswith("_")])
 
     import importlib
@@ -103,32 +110,62 @@ def main():
         return o
 
     PURE = ["statistics", "datetime", "re", "collections", "itertools", "functools", "decimal", "fractions", "string",
-            "difflib", "heapq", "bisect", "operator", "random", "calendar", "unicodedata"]
+            "difflib", "heapq", "bisect", "operator", "random", "calendar", "unicodedata", "html", "json", "textwrap"]
     exposed = {"pandas": pd, "numpy": np, "math": mathns}
     for name in PURE:
         exposed[name] = plain(importlib.import_module(name))
 
+    DENIED = {"os", "sys", "subprocess", "socket", "ssl", "select", "selectors", "http", "urllib", "ftplib", "smtplib", "poplib", "imaplib",
+    "telnetlib", "xmlrpc", "socketserver", "asyncio", "threading", "multiprocessing", "concurrent", "_thread", "shutil",
+    "pathlib", "glob", "tempfile", "io", "builtins", "importlib", "ctypes", "pickle", "shelve", "marshal", "sqlite3",
+    "dbm", "zipfile", "tarfile", "gzip", "bz2", "lzma", "inspect", "gc", "code", "codeop", "pdb", "runpy", "types",
+    "signal", "resource", "pty", "fcntl", "termios", "webbrowser", "platform", "site", "sysconfig", "pkgutil",
+    "zipimport", "logging", "ast", "dis", "trace", "tracemalloc", "atexit", "posix", "nt", "winreg", "msvcrt", "mmap",
+    "fileinput", "linecache", "tokenize", "pydoc", "venv", "ensurepip", "distutils", "setuptools", "cgi", "cgitb",
+    "wsgiref", "sched", "syslog", "pwd", "grp", "crypt", "readline", "curses", "tkinter", "turtle", "idlelib", "test",
+    "unittest", "doctest", "timeit", "cProfile", "profile", "faulthandler", "weakref", "contextvars", "abc"}
+
     def guarded_import(name, globals=None, locals=None, fromlist=(), level=0):
-        if level or name not in exposed:
+        if isinstance(fromlist, list):
+            # numpy / pandas import their own pieces lazily through C code, and that call passes a LIST (["__doc__"] or []).
+            # An `import` statement in user code always passes None or a tuple, and `__import__` itself is not reachable.
+            return _b.__import__(name, globals, locals, fromlist, level)
+        if level:
             raise ImportError("blocked")
+        if name not in exposed:
+            if "." in name or name.startswith("_") or name in DENIED or name not in sys.stdlib_module_names:
+                raise ImportError("blocked")
+            exposed[name] = plain(importlib.import_module(name))
         return exposed[name]
 
-    safe = {n: __builtins__[n] if isinstance(__builtins__, dict) else getattr(__builtins__, n)
-            for n in ("len", "range", "min", "max", "sum", "abs", "round", "sorted", "enumerate", "zip", "list", "dict",
-                      "set", "tuple", "str", "int", "float", "bool", "any", "all", "map", "filter", "reversed",
-                      "isinstance", "divmod", "pow", "slice", "True", "False", "None", "ValueError", "KeyError",
-                      "ZeroDivisionError", "Exception")}
+    import builtins as _b
+    DENY = {"open", "eval", "exec", "compile", "__import__", "getattr", "setattr", "delattr", "globals", "locals", "vars", "dir",
+            "input", "breakpoint", "exit", "quit", "type", "super", "memoryview", "bytearray", "copyright", "credits", "license", "__build_class__", "__loader__",
+            "__spec__", "__debug__", "SystemExit", "KeyboardInterrupt", "GeneratorExit", "BaseException"}
+    safe = {n: getattr(_b, n) for n in dir(_b) if n not in DENY and not n.startswith("_")}
     safe["__import__"] = guarded_import
+
+    def _type1(x):
+        return _b.type(x)
+    safe["type"] = _type1
+    safe["__build_class__"] = _b.__build_class__     # `class` statements (the checker still refuses every __dunder__ name)
+    safe["print"] = lambda *a, **k: None        # stdout carries the answer: a print() in the code must not corrupt it
     df = pickle.loads(open(tmpdir + "/df.pkl", "rb").read())
     src = open(tmpdir + "/code.py", encoding="utf-8").read()
-    g = {"__builtins__": safe, "df": df.copy(), "pd": pd, "np": np, "math": mathns}
+    g = {"__builtins__": safe, "__name__": "govshield", "df": df.copy(), "pd": pd, "np": np, "math": mathns}
     try:
         extras = pickle.loads(open(tmpdir + "/extras.pkl", "rb").read())
     except OSError:
         extras = {}
-    for k in ("df2", "df3", "df4"):
+    for k in ("df2", "df3", "df4", "df5", "df6", "df7", "df8"):
         if k in extras:
             g[k] = extras[k].copy()
+
+    def visible_globals():
+        """globals() for the model's code: a COPY holding only the names it can already use (df, df2.., pd, np, math and
+        its own variables). No __builtins__, no underscore names, and changing the copy changes nothing."""
+        return {k: v for k, v in g.items() if not str(k).startswith("_")}
+    safe["globals"] = visible_globals
     try:
         exec(compile(src, "<agent>", "exec"), g)
     except BaseException as exc:                                   # the message may hold a value: drop it

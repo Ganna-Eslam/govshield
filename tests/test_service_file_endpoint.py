@@ -430,7 +430,7 @@ def test_empty_file_is_refused():
 
 
 def test_oversized_file_is_refused():
-    body = post_file(b"a" * (5 * 1024 * 1024 + 1)).json()
+    body = post_file(b"a" * (25 * 1024 * 1024 + 1)).json()
     assert body["status"] == "blocked"
     assert "limit" in body["reason"].lower()
 

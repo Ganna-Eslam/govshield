@@ -97,7 +97,7 @@ class ProtectRequest(BaseModel):
 
 class RunCodeRequest(BaseModel):
     session_id: str = Field(min_length=1, max_length=64)
-    code: str = Field(min_length=1, max_length=8000)
+    code: str = Field(min_length=1, max_length=40000)
 
 
 class RestoreRequest(BaseModel):
@@ -194,9 +194,9 @@ def protect_text(req: ProtectRequest, x_govshield_token: str | None = Header(def
         tables = list(entry.get("tables", [])) if entry else []
     print("[chat-code] text: %d table(s) in this session%s" % (len(tables), ", hint added" if tables else ", no hint"), flush=True)
     if tables:
-        for i in range(len(safe_texts) - 1, -1, -1):
+        for i in range(len(safe_texts)):                     # first thing the model reads, before it picks a tool
             if safe_texts[i].strip():
-                safe_texts[i] += chat_code.hint_for(tables)
+                safe_texts[i] = chat_code.hint_for(tables) + "\n\n" + safe_texts[i]
                 break
 
     payload = {
@@ -217,6 +217,7 @@ async def protect_file(
     file: UploadFile = File(...),
     session_id: str = Form(..., min_length=1, max_length=64),
     mode: str = Form("token"),
+    site: str = Form("", max_length=80),
     x_govshield_token: str | None = Header(default=None),
 ):
     """Mask the bytes of one uploaded file.
@@ -257,23 +258,31 @@ async def protect_file(
         if not fname.lower().endswith(want) and not (want == ".txt" and fname.lower().endswith(".csv")):
             print("[chat-code] file name ext %r does not match kind %s; using table%s" % (os.path.splitext(fname)[1][:8], result["kind"], want), flush=True)
             fname = "table" + want                 # the site may send a name without the real extension
-        real_table = await run_in_threadpool(chat_code.load_table, fname, raw)
+        real_tables = await run_in_threadpool(chat_code.load_tables, fname, raw)
+        real_table = real_tables[0] if real_tables else None
     with _LOCK:
         entry = SESSIONS.get(session_id)
         if entry is not None:
             entry.setdefault("files", {}).update(result["mapping"])
             if real_table is not None:
-                chat_code.remember(entry, real_table, file.filename or "")
-    print("[chat-code] file kind=%s table_loaded=%s" % (result["kind"], real_table is not None), flush=True)
+                chat_code.remember_many(entry, real_tables, file.filename or "")
+    print("[chat-code] file kind=%s table_loaded=%s sheets=%d" % (result["kind"], real_table is not None, len(real_tables) if real_table is not None else 0), flush=True)
+    out_bytes, out_mime, out_name = result["bytes"], result["mime_type"], ""
+    if real_table is not None and site.strip().lower() == "gemini.google.com":
+        # Gemini runs its own code tool on any attached table and ignores instructions, so it gets only a small
+        # text card (column names and types, no values); the code it writes is run here on the real table.
+        out_bytes = chat_code.schema_card(real_tables).encode("utf-8")
+        out_mime, out_name = "text/plain", "table_schema.txt"
     return {
         "status": "protected",
         "outbound_allowed": True,
         "kind": result["kind"],
-        "mime_type": result["mime_type"],
+        "mime_type": out_mime,
         "size_in": len(raw),
-        "size_out": len(result["bytes"]),
+        "size_out": len(out_bytes),
+        "file_name": out_name,
         "detections_count": result["count"],
-        "bytes_b64": base64.b64encode(result["bytes"]).decode("ascii"),
+        "bytes_b64": base64.b64encode(out_bytes).decode("ascii"),
         "mapping": result["mapping"],
         "notes": result["notes"],
     }
