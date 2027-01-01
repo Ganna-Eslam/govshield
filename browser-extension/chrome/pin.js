@@ -15,6 +15,8 @@ const GSPin = (() => {
   async function isSet() { return !!(await chrome.storage.local.get(PIN_KEY))[PIN_KEY]; }
   async function setPin(pin) {
     if (typeof pin !== "string" || pin.length < MIN_LEN) throw new Error("الـPIN لازم يكون " + MIN_LEN + " خانات على الأقل.");
+    // The PIN is chosen once, when the extension is installed, and can never be changed from the extension.
+    if (await isSet()) throw new Error("الـPIN اتحدد قبل كده ومينفعش يتغير.");
     const salt = crypto.getRandomValues(new Uint8Array(16));
     const hash = await derive(pin, salt, ITER);
     await chrome.storage.local.set({ [PIN_KEY]: { salt: b64(salt), hash: b64(hash), iter: ITER } });
