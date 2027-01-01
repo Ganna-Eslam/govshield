@@ -44,17 +44,14 @@ def test_allowed_imports_work_and_return_a_series_and_scalars():
     ("result = df.__class__", "FORBIDDEN_ATTRIBUTE"),
     ("result = pd.read_csv('x.csv')", "FORBIDDEN_ATTRIBUTE"),
     ("df.to_csv('x.csv')\nresult = 1", "FORBIDDEN_ATTRIBUTE"),
-    ("result = df.query('col_2 > 1')", "FORBIDDEN_ATTRIBUTE"),
+    ("result = df.query('@pd.io')", "FORBIDDEN_ATTRIBUTE"),
     ("result = '{0.__class__}'.format(df)", "FORBIDDEN_ATTRIBUTE"),
-    ("result = df.style", "FORBIDDEN_ATTRIBUTE"),
-    ("def f():\n    pass\nresult = 1", "FORBIDDEN_SYNTAX_FUNCTIONDEF"),
-    ("class A: pass\nresult = 1", "FORBIDDEN_SYNTAX_CLASSDEF"),
-    ("while True: pass\nresult = 1", "FORBIDDEN_SYNTAX_WHILE"),
-    ("try:\n    pass\nexcept Exception:\n    pass\nresult = 1", "FORBIDDEN_SYNTAX_TRY"),
+    ("result = df.to_csv('x.csv')", "FORBIDDEN_ATTRIBUTE"),
+    ("class A:\n    def __getattribute__(self, k):\n        pass\nresult = 1", "FORBIDDEN_FUNCTION"),
     ("x = 1", "NO_RESULT"),
     ("", "EMPTY_CODE"),
     ("result = (", "SYNTAX_ERROR"),
-    ("result = 1\n" + "# x" * 4000, "CODE_TOO_LONG"),
+    ("result = 1\n" + "# x" * 20000, "CODE_TOO_LONG"),
 ])
 def test_dangerous_code_is_refused_before_anything_runs(src, code):
     assert code in _codes(src)

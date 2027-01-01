@@ -117,3 +117,41 @@ def test_newest_table_is_df_and_same_name_replaces():
     chat_code.remember(entry, c, "x.csv")
     assert entry["tables"][0] is c and len(entry["tables"]) == 2
     assert entry["table_names"] == ["x.csv", "y.csv"]
+
+
+def test_small_helper_functions_are_allowed():
+    code = ("names = {'منى': 'Mona', 'سمير': 'Samir'}\n"
+            "def tr(s):\n    return ' '.join(names.get(w, w) for w in str(s).split())\n"
+            "df['name'] = df['name'].apply(tr)\nresult = df")
+    r = chat_code.run(code, tables())
+    assert r["ok"], r
+
+
+def test_functions_stay_tightly_limited():
+    for src in ("def __hidden(x):\n    return x\nresult = 1",
+                "def f(__builtins__):\n    return 1\nresult = 1",
+                "async def f():\n    return 1\nresult = 1"):
+        r = chat_code.run(src, tables())
+        assert r["ok"] is False, src
+
+
+def test_endless_recursion_is_stopped():
+    r = chat_code.run("def f(x):\n    return f(x)\nresult = f(1)", tables())
+    assert r["ok"] is False
+
+
+def test_every_sheet_of_a_workbook_is_a_table():
+    import io
+    import openpyxl
+    wb = openpyxl.Workbook()
+    wb.active.append(["a", "b"]); wb.active.append([1, 2])
+    s2 = wb.create_sheet("second"); s2.append(["c"]); s2.append([5]); s2.append([6])
+    buf = io.BytesIO(); wb.save(buf)
+    frames = chat_code.load_tables("book.xlsx", buf.getvalue())
+    assert [f.shape for f in frames] == [(1, 2), (2, 1)]
+    entry = {}
+    chat_code.remember_many(entry, frames, "book.xlsx")
+    chat_code.remember_many(entry, frames, "book.xlsx")          # the same file again replaces, it does not pile up
+    assert len(entry["tables"]) == 2
+    r = chat_code.run("result = pd.DataFrame({'n': [len(df), len(df2)]})", entry["tables"])
+    assert r["ok"] and r["rows"] == [["1"], ["2"]]

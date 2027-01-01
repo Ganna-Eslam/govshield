@@ -77,10 +77,10 @@ def _stopped(vtype: str) -> "Blocked":
 # --- limits ----------------------------------------------------------------
 # Total size accepted by the endpoint. Everything travels base64 inside one JSON
 # answer, so this stays modest.
-MAX_FILE_BYTES = 5 * 1024 * 1024
+MAX_FILE_BYTES = 25 * 1024 * 1024
 # Text files are slower per byte: detect() runs the NER models on 400-character
 # windows. Raise this after measuring on the machine that runs the service.
-MAX_TEXT_BYTES = 100 * 1024
+MAX_TEXT_BYTES = 1024 * 1024
 # Scanned PDFs cost one OCR pass per page, and a browser upload cannot wait for
 # thirty of them. Mask bigger documents in the app and upload the masked copy.
 OCR_PAGE_CAP = 5
@@ -581,8 +581,12 @@ def _protect_table(raw: bytes, ext: str = ".xlsx"):
         except Blocked:
             raise
         except Exception as exc:
-            raise Blocked("the %s could not be protected (%s)"
-                          % ("spreadsheet" if ext == ".xlsx" else "table", type(exc).__name__))
+            detail = str(exc) if type(exc).__name__ == "LeakDetected" else ""   # names the kind and the file part, never a value
+            if detail:
+                print("[file] leak check: " + detail, flush=True)
+            raise Blocked("the %s could not be protected (%s)%s"
+                          % ("spreadsheet" if ext == ".xlsx" else "table", type(exc).__name__,
+                             (": " + detail) if detail else ""))
         with open(dst, "rb") as f:
             out = f.read()
     if ext == ".xlsx":

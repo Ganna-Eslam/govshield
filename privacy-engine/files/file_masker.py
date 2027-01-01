@@ -545,6 +545,57 @@ def _leak_in(data, name, needles):
     return None
 
 
+def _is_number(v):
+    return re.fullmatch(r"[\d.,\s]+", v) is not None
+
+
+def _shared_strings(z):
+    try:
+        x = z.read("xl/sharedStrings.xml").decode("utf-8", errors="ignore")
+    except KeyError:
+        return []
+    return ["".join(re.findall(r"<t[^>]*>(.*?)</t>", si, re.S))
+            for si in re.findall(r"<si\b[^>]*/>|<si\b.*?</si>", x, re.S)]
+
+
+def _sheet_number_leak(xml, shared, numeric_needles):
+    """A plain number the policy leaves visible (a price, a quantity) often equals some salary by chance.
+    In a worksheet a number is a leak only in a column that holds tokens (a column that was masked, so a bare
+    number left in it is a cell the masker missed). A column with no tokens at all is a column left visible
+    on purpose. Returns the token of the leaked value, or None."""
+    cells = []
+    for m in re.finditer(r"<c\b([^>]*?)(?:/>|>(.*?)</c>)", xml, re.S):
+        attrs, body = m.group(1), m.group(2) or ""
+        ref = re.search(r'\br="([A-Z]+)\d+"', attrs)
+        if not ref:
+            continue
+        t = re.search(r'\bt="(\w+)"', attrs)
+        t = t.group(1) if t else "n"
+        v = re.search(r"<v>(.*?)</v>", body, re.S)
+        cells.append((ref.group(1), t, v.group(1).strip() if v else "", body))
+    token_cols = set()
+    for col, t, v, body in cells:
+        if t == "s" and v.isdigit() and int(v) < len(shared):
+            txt = shared[int(v)]
+        elif t == "inlineStr":
+            txt = "".join(re.findall(r"<t[^>]*>(.*?)</t>", body, re.S))
+        else:
+            continue
+        if TOKEN_RE.search(txt):
+            token_cols.add(col)
+    for col, t, v, _body in cells:
+        if t not in ("n", "") or col not in token_cols or not v:
+            continue
+        for value, token in numeric_needles.items():
+            try:
+                same = float(v) == float(value.replace(",", "").replace(" ", ""))
+            except ValueError:
+                same = v == value.strip()
+            if same:
+                return token
+    return None
+
+
 def _verify_output(dst, mapping):
     """آخر خط دفاع: بيدوّر على أي قيمة أصلية في الملف الناتج. الرسالة مفيهاش القيمة نفسها."""
     needles = _needles(mapping)
@@ -558,11 +609,22 @@ def _verify_output(dst, mapping):
 
     if zipfile.is_zipfile(dst):
         with zipfile.ZipFile(dst) as z:
+            shared = None
+            text_needles = {k: v for k, v in needles.items() if not _is_number(k)}
+            num_needles = {k: v for k, v in needles.items() if _is_number(k)}
             for info in z.infolist():
                 token = _leak_in(info.filename.encode("utf-8"), "(name)", needles)
                 if token:
                     fail(token, "a file name inside the archive")
-                token = _leak_in(z.read(info), info.filename, needles)
+                data = z.read(info)
+                if re.fullmatch(r"xl/worksheets/sheet\d+\.xml", info.filename):
+                    token = _leak_in(data, info.filename, text_needles)     # words: anywhere in the sheet
+                    if not token and num_needles:                          # numbers: only in a masked column
+                        if shared is None:
+                            shared = _shared_strings(z)
+                        token = _sheet_number_leak(data.decode("utf-8", errors="ignore"), shared, num_needles)
+                else:
+                    token = _leak_in(data, info.filename, needles)
                 if token:
                     fail(token, info.filename)
     else:

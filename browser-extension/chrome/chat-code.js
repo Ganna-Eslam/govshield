@@ -18,7 +18,7 @@
     } else {
       src = (node.querySelector(".cm-content") || node).innerText || "";
     }
-    if (!src.trim() || src.length > 8000) { console.log("[GovShield chat-code] code box skipped: length " + src.length); return null; }
+    if (!src.trim() || src.length > 40000) { console.log("[GovShield chat-code] code box skipped: length " + src.length); return null; }
     // the language label ("Python") sits in the header of the code box, above the code itself: look at the
     // wrappers around the code that hold little more than the code, never at the reply text around them
     let head = ((node.querySelector("code") && node.querySelector("code").className) || "") + " " + (node.className || "");
@@ -68,6 +68,37 @@
     return box;
   }
 
+  // A dashboard comes back as one HTML page. It is drawn in a sandboxed frame that can run nothing and reach
+  // nothing: the page is made by code that ran on the real data, so it must not be able to send it anywhere.
+  const HTML_PAGE = /^\s*(?:<!doctype html|<html[\s>])/i;
+  const PAGE_CSP = "<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; "
+    + "style-src 'unsafe-inline'; img-src data:; font-src data:; base-uri 'none'; form-action 'none'\">";
+
+  function safePage(html) {
+    return /<head[\s>]/i.test(html) ? html.replace(/<head([^>]*)>/i, "<head$1>" + PAGE_CSP) : PAGE_CSP + html;
+  }
+
+  function renderPage(body, html) {
+    const doc = safePage(html);
+    const bar = el("div", null, "display:flex;gap:8px;margin-bottom:6px");
+    const open = el("button", "open in a new tab", "font-size:12px;cursor:pointer;border:1px solid #888;border-radius:6px;" +
+      "background:transparent;color:inherit;padding:1px 6px");
+    open.onclick = () => {
+      const url = URL.createObjectURL(new Blob([doc], { type: "text/html" }));
+      window.open(url, "_blank", "noopener");
+      setTimeout(() => URL.revokeObjectURL(url), 60000);
+    };
+    bar.appendChild(open);
+    const frame = document.createElement("iframe");
+    frame.setAttribute("sandbox", "");                 // no scripts, no forms, no same-origin, no navigation
+    frame.setAttribute("referrerpolicy", "no-referrer");
+    frame.setAttribute("csp", "default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:");
+    frame.srcdoc = doc;
+    frame.style.cssText = "width:100%;height:70vh;min-height:420px;border:1px solid #888;border-radius:8px;background:#fff;resize:vertical";
+    body.appendChild(bar);
+    body.appendChild(frame);
+  }
+
   function render(box, res) {
     const body = el("div");
     if (!res || !res.ok) {
@@ -77,12 +108,15 @@
         FORBIDDEN_IMPORT: "The code uses a library GovShield does not allow, so it was not run.",
         RUNTIME_ERROR: "The code failed when it ran."
       }[res && res.code] || ("The code was not run (" + ((res && res.code) || "error") + ").");
-      body.appendChild(el("div", why + (res && res.line ? " (line " + res.line + ")" : "")));
+      body.appendChild(el("div", why + (res && res.detail ? " [" + res.detail + "]" : "") + (res && res.line ? " (line " + res.line + ")" : "")));
       box.appendChild(body);
       return;
     }
     const cols = res.columns || [], rows = res.rows || [];
-    if (cols.length === 1 && cols[0] === "value" && rows.length === 1) {
+    const single = rows.length === 1 && rows[0].length === 1 ? String(rows[0][0]) : "";
+    if (cols.length === 1 && HTML_PAGE.test(single)) {
+      renderPage(body, single);
+    } else if (cols.length === 1 && cols[0] === "value" && rows.length === 1) {
       body.appendChild(el("div", String(rows[0][0]), "font-size:22px;font-weight:700"));
     } else {
       const t = el("table", null, "border-collapse:collapse;width:max-content;max-width:100%");
@@ -140,7 +174,7 @@
       const res = reply && reply.result;
       console.log("[GovShield chat-code] reply: " + JSON.stringify(res && { ok: res.ok, code: res.code, rows: res.rows && res.rows.length }));
       if (!res) return;
-      if (!res.ok && res.code === "NO_TABLE") return;   // not a table chat: leave the reply as it is
+      if (!res.ok && (res.code === "NO_TABLE" || res.code === "NO_RESULT")) return;   // no table, or code that only looks around (the site's own tool code)   // not a table chat: leave the reply as it is
       const item = { blk: c.blk, res, box: null };
       items.push(item);
       apply(item, unlocked);

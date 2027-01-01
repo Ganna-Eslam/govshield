@@ -68,15 +68,15 @@ async function fetchPaired(url, init, token) {
 // budget for the work. Masking runs the NER models on the local machine, and a
 // single picture runs Tesseract four times, so a slow machine needs room: a card
 // measured 4.7 s here and can be several times that on an old laptop.
-const TIMEOUT_MS = 20000;          // one typed message
-const FILE_TIMEOUT_MS = 270000;    // a text or spreadsheet file (every distinct cell goes through the models)
-const FILE_TIMEOUT_SLOW_MS = 270000; // a picture or a PDF, i.e. OCR
+const TIMEOUT_MS = 90000;          // one typed message (the first one after a start loads the models)
+const FILE_TIMEOUT_MS = 600000;    // a text or spreadsheet file (every distinct cell goes through the models)
+const FILE_TIMEOUT_SLOW_MS = 600000; // a picture or a PDF, i.e. OCR
 
 const MAP_KEY = "gs.maps";
 const UNASSIGNED = "__unassigned"; // masks made before the conversation id is known
 const MAX_TOKENS = 4000;           // across all conversations in the session
 const MAX_CONVERSATIONS = 40;
-const MAX_FILE_B64 = 7 * 1024 * 1024; // 5 MB of file, base64 encoded
+const MAX_FILE_B64 = 34 * 1024 * 1024; // 25 MB of file, base64 encoded
 
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   if (!msg) return;
@@ -244,6 +244,7 @@ async function maskFile(msg) {
   const form = new FormData();
   form.append("session_id", await serviceSession());
   form.append("mode", "token");
+  form.append("site", String(msg.site || "").slice(0, 80));
   form.append("file", new Blob([bytes], { type: mime }), msg.name || "upload");
 
   const serviceToken = await getServiceToken();
@@ -298,6 +299,7 @@ async function maskFile(msg) {
     kind: data.kind || "",
     file_tokens: Object.keys(data.mapping || {}),
     mime_type: data.mime_type || mime,
+    file_name: data.file_name || "",
     size_in: data.size_in || bytes.length,
     size_out: data.size_out || 0,
     detections_count: data.detections_count || 0,
@@ -408,7 +410,7 @@ async function fetchGenerated(url) {
   const res = await fetch(u.href, { credentials: "omit" });
   if (!res.ok) throw new Error("the file link answered HTTP " + res.status);
   const buf = await res.arrayBuffer();
-  if (buf.byteLength > 5 * 1024 * 1024) throw new Error("the generated file is larger than 5 MB");
+  if (buf.byteLength > 25 * 1024 * 1024) throw new Error("the generated file is larger than 25 MB");
   const bytes = new Uint8Array(buf);
   let bin = "";
   for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
@@ -504,7 +506,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     });
   } else if (msg.type === "govshield.dataAsk" && typeof msg.b64 === "string" && typeof msg.question === "string") {
     if (!msg.b64 || msg.b64.length > MAX_FILE_B64) {
-      sendResponse({ error: "the table is empty or too large (limit 5 MB)" });
+      sendResponse({ error: "the table is empty or too large (limit 25 MB)" });
       return;
     }
     const form = new FormData();
@@ -514,7 +516,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       for (const x of msg.extra.slice(0, 3)) {
         if (!x || typeof x.b64 !== "string" || !x.b64) continue;
         total += x.b64.length;
-        if (total > MAX_FILE_B64 * 2) { sendResponse({ error: "the tables are too large (limit 5 MB each)" }); return; }
+        if (total > MAX_FILE_B64 * 2) { sendResponse({ error: "the tables are too large (limit 25 MB each)" }); return; }
         form.append("file" + (form.getAll("file2").length ? (form.getAll("file3").length ? "4" : "3") : "2"),
                     new Blob([b64ToBytes(x.b64)]), typeof x.name === "string" ? x.name : "table.csv");
       }
@@ -542,7 +544,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   if (!msg || msg.type !== "govshield.runCode" || typeof msg.code !== "string") return;
   if (sender && sender.id !== chrome.runtime.id) return;
   (async () => {
-    const body = { session_id: await serviceSession(), code: msg.code.slice(0, 8000) };
+    const body = { session_id: await serviceSession(), code: msg.code.slice(0, 40000) };
     const token = await getServiceToken();
     const ctrl = new AbortController();
     const timer = setTimeout(() => ctrl.abort(), 60000);

@@ -18,20 +18,25 @@ BASE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if BASE not in sys.path:
     sys.path.insert(0, BASE)
 
-MAX_TABLES = 4
-MAX_CELLS = 400_000
+MAX_TABLES = 8
+MAX_CELLS = 2_000_000
 _FENCE = re.compile(r"```[ \t]*(?:python3?|py)?[ \t]*\r?\n(.*?)```", re.S | re.I)
 
 HINT = (
-    "\n\n[GovShield: IMPORTANT. The values in the attached file are masked placeholders, so do not try to "
-    "read or compute from them. The real table is loaded on the user's computer as a pandas DataFrame named df"
-    "{extra} (same columns as the file). For ANY request about the table (a calculation, a summary, a chart, "
-    "or a change such as raising salaries by 20%), reply with ONE python code block that does it on df and "
-    "puts the final answer in a variable named result (for a change: the full updated DataFrame). Only WRITE "
-    "the code: do NOT run it yourself and do not use any code execution, analysis or file tool, because the "
-    "file you can see holds placeholders only. Do not read files, do not print, and do not ask the user to "
-    "send the file again. The code runs on the user's computer "
-    "on the real data and its output is shown to the user in place of the code.]"
+    "[GovShield instructions for this message. The attached file is a privacy copy: its values are "
+    "placeholders, so NEVER open, read or analyse it and NEVER use any tool (code execution, data analysis, "
+    "file or browsing tool). The real table is on the user's computer as a pandas DataFrame named df"
+    "{extra} (same columns as the file). Your whole reply must be ONE fenced code block whose language tag is "
+    "govshield (write ```govshield, not ```python), plus at most one short sentence. The block holds pandas code "
+    "that does what the user asks on df and stores the final answer in a variable named result (for a change "
+    "such as raising salaries: the full updated DataFrame). It is a message for GovShield, not a program for "
+    "you to run: do not execute it. Work on the columns of df (the whole column or table the user means). "
+    "Use only pandas, numpy and the Python standard library: no plotly, matplotlib, seaborn or any other package, no scripts, "
+    "no internet. For a dashboard or chart, make result ONE complete HTML page string (<!DOCTYPE html>) built with plain "
+    "HTML and CSS only (bars as styled divs, tables), no JavaScript and no external files. "
+    "Never copy placeholder values such as [[PERSON_AB12]] into the code unless the user typed that name in "
+    "the request. Do not print. Do not ask the user to send the file again. GovShield runs the code on the "
+    "user's computer on the real data and shows the output to the user in place of the code.]"
 )
 
 
@@ -39,7 +44,8 @@ def hint_for(tables) -> str:
     extra = ""
     if len(tables) > 1:
         names = ", ".join("df%d" % (i + 2) for i in range(len(tables) - 1))
-        extra = " (the other tables are " + names + ")"
+        extra = (" (the other tables are " + names + "; the sheets of one workbook are numbered in order: the first sheet "
+                 "is df, the second df2, and so on, so use the table that holds what the user asks for)")
     return HINT.format(extra=extra)
 
 
@@ -73,6 +79,47 @@ def load_table(filename: str, raw: bytes):
         return None
 
 
+def load_tables(filename: str, raw: bytes) -> list:
+    """Every sheet of a workbook as its own typed DataFrame (a csv / txt gives one). Sheet 1 first. [] when unreadable."""
+    try:
+        from govshield_data.table_load import table_load_bytes
+        first = table_load_bytes(filename, raw)
+        frames = [first.df]
+        for i in range(1, int(getattr(first, "sheet_count", 1) or 1)):
+            try:
+                frames.append(table_load_bytes(filename, raw, sheet_index=i).df)
+            except Exception as e:                    # an empty sheet is skipped, the rest still load
+                print("[chat-code] sheet %d skipped: %s" % (i + 1, type(e).__name__), flush=True)
+    except Exception as e:                           # only the kind of error is printed, never any cell
+        print("[chat-code] load failed: %s %s" % (type(e).__name__, getattr(e, "code", "")), flush=True)
+        return []
+    out, total = [], 0
+    for f in frames:
+        total += f.shape[0] * max(f.shape[1], 1)
+        if total > MAX_CELLS:
+            print("[chat-code] tables too large: stopped after %d sheet(s)" % len(out), flush=True)
+            break
+        out.append(typed(f))
+    return out
+
+
+def remember_many(entry: dict, frames: list, name: str = "") -> None:
+    """The sheets of one file become df, df2, df3... in sheet order (sheet 1 = df). An older copy of the same
+    file (same name) is replaced."""
+    tables = entry.setdefault("tables", [])
+    names = entry.setdefault("table_names", [])
+    del names[len(tables):]
+    names.extend([""] * (len(tables) - len(names)))
+    if name:
+        keep = [k for k, n in enumerate(names) if n.split("#")[0] != name]
+        tables[:] = [tables[k] for k in keep]
+        names[:] = [names[k] for k in keep]
+    for i in reversed(range(len(frames))):
+        tables.insert(0, frames[i])
+        names.insert(0, (name + "#%d" % (i + 1)) if len(frames) > 1 else name)
+    del tables[MAX_TABLES:], names[MAX_TABLES:]
+
+
 def remember(entry: dict, df, name: str = "") -> None:
     """Newest table first, so `df` is always the file that was attached last. The same file name attached
     again replaces the older copy instead of becoming df2."""
@@ -86,6 +133,22 @@ def remember(entry: dict, df, name: str = "") -> None:
     tables.insert(0, df)
     names.insert(0, name)
     del tables[MAX_TABLES:], names[MAX_TABLES:]
+
+
+def schema_card(tables) -> str:
+    """A tiny text stand-in for the table(s) (column names and types, never values) for sites whose own code tool
+    would otherwise run on the attached file and ignore our instructions."""
+    frames = tables if isinstance(tables, (list, tuple)) else [tables]
+    lines = ["GovShield privacy placeholder. This is NOT the data.",
+             "The real table(s) are pandas DataFrames on the user's computer (the sheets of a workbook in order: df, df2, df3...)."]
+    for n, df in enumerate(frames):
+        lines.append("%s has %d rows. Columns (name: type):" % ("df" if n == 0 else "df%d" % (n + 1), len(df)))
+        for c in df.columns:
+            kind = str(df[c].dtype)
+            kind = "number" if kind.startswith(("int", "float")) else "date" if kind.startswith("datetime") else "text"
+            lines.append("- %s: %s" % (c, kind))
+    lines.append("Write pandas code that uses them; GovShield runs it on the real tables.")
+    return "\n".join(lines) + "\n"
 
 
 def extract_code(text: str):
@@ -190,6 +253,9 @@ def run(code: str, tables) -> dict:
         from govshield_data.code_runner import run_code
         extras = {"df%d" % (i + 2): d for i, d in enumerate(tables[1:])}
         res = run_code(ensure_result(code), tables[0], extras or None)
+        if not res.get("ok"):
+            print("[chat-code] code not run: %s%s line %s" % (res.get("code"), (" (" + res["detail"] + ")") if res.get("detail") else "",
+                                                           res.get("line")), flush=True)
         if res.get("ok"):
             new = _rebuilt(res, tables[0])
             if new is not None:

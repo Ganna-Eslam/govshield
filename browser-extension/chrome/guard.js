@@ -6,7 +6,7 @@
 // Fail closed: if a file cannot be masked it is removed and nothing is uploaded.
 (() => {
   "use strict";
-  const MAX_BYTES = 5 * 1024 * 1024;   // same limit as the bridge
+  const MAX_BYTES = 25 * 1024 * 1024;  // same limit as the bridge and the service
   const PANEL_MS = 45000;
   const passing = new WeakSet();       // events and inputs that are our own re-dispatch
 
@@ -104,19 +104,20 @@
 
   async function protect(file) {
     if (file.size === 0) throw new Error("الملف فاضي.");
-    if (file.size > MAX_BYTES) throw new Error("الملف أكبر من 5 MB (" + file.size + " bytes).");
+    if (file.size > MAX_BYTES) throw new Error("الملف أكبر من 25 MB (" + file.size + " bytes).");
     const buf = new Uint8Array(await file.arrayBuffer());
     const res = await ask({
       type: "govshield.maskFile",
       name: file.name || "",
       mime: file.type || "",
+      site: location.hostname,
       b64: toB64(buf),
       conversationId: "guard-" + location.hostname
     });
     if (res.status !== "protected" || typeof res.b64 !== "string" || !res.b64) throw new Error("الخدمة المحلية رفضت الملف.");
     const bytes = fromB64(res.b64);
     return {
-      file: new File([bytes], file.name, { type: res.mime_type || file.type, lastModified: file.lastModified }),
+      file: new File([bytes], res.file_name || file.name, { type: res.mime_type || file.type, lastModified: file.lastModified }),
       detections: res.detections_count || 0,
       tokens: Array.isArray(res.file_tokens) ? res.file_tokens : [],
       kind: res.kind || "",
@@ -124,9 +125,35 @@
     };
   }
 
+  // A file is held until the local service has masked it, which can take a while for a big table. Show that something
+  // is happening (and for how long), so it does not look as if nothing was attached.
+  function working(count) {
+    let el = null;
+    let timer = null;
+    const t0 = Date.now();
+    try {
+      el = document.createElement("div");
+      el.setAttribute("data-govshield", "working");
+      el.setAttribute("dir", "rtl");
+      el.style.cssText = "padding:10px 14px;border-radius:10px;color:#fff;background:#1e3a8a"
+        + ";font:13px/1.5 system-ui,-apple-system,Segoe UI,sans-serif;box-shadow:0 6px 24px rgba(0,0,0,.35)";
+      const tick = () => { el.textContent = "GovShield بيحجب " + (count > 1 ? "الملفات" : "الملف")
+        + " على جهازك… " + Math.round((Date.now() - t0) / 1000) + " ث (الملفات الكبيرة ممكن تاخد دقايق، الملف هيظهر في الشات بعد ما يخلص)"; };
+      tick();
+      timer = setInterval(tick, 1000);
+      box().appendChild(el);
+    } catch (e) { /* best effort */ }
+    return () => { if (timer) clearInterval(timer); if (el && el.parentNode) el.parentNode.removeChild(el); };
+  }
+
   async function protectAll(files) {
     const out = [];
-    for (const f of files) out.push(await protect(f));
+    const done = working(files.length);
+    try {
+      for (const f of files) out.push(await protect(f));
+    } finally {
+      done();
+    }
     return out;
   }
 
