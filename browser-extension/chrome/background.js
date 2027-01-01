@@ -398,6 +398,9 @@ async function mapFor(conversationId) {
 // Clicking the toolbar icon opens the settings page, where the token from the GovShield window is pasted.
 chrome.action.onClicked.addListener(() => { chrome.runtime.openOptionsPage(); });
 
+// On a fresh install the settings page opens by itself, so the person sets the PIN (once) straight away.
+chrome.runtime.onInstalled.addListener((details) => { if (details.reason === "install") chrome.runtime.openOptionsPage(); });
+
 // A file ChatGPT generated, fetched for the page when the page itself may not read the link. Only
 // https links on OpenAI's file hosts, no cookies, at most 5 MB. The bytes go straight back to the
 // page that asked; nothing is sent anywhere else.

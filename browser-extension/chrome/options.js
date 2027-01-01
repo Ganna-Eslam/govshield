@@ -32,20 +32,18 @@ form.addEventListener("submit", async (event) => {
 
 setup().catch(() => { statusLine.textContent = "مش قادر أفتح الإعدادات بأمان. حدّث Chrome أو كلم مسؤول الـ IT."; });
 
-const pinForm = document.querySelector("#pinform"), oldPin = document.querySelector("#oldpin"), oldLabel = document.querySelector("#oldlabel");
-const newPin = document.querySelector("#newpin"), pinStatus = document.querySelector("#pinstatus");
-GSPin.isSet().then((set) => { oldPin.hidden = oldLabel.hidden = !set; oldPin.required = set; });
+const pinForm = document.querySelector("#pinform"), pinLocked = document.querySelector("#pinlocked");
+const newPin = document.querySelector("#newpin"), newPin2 = document.querySelector("#newpin2"), pinStatus = document.querySelector("#pinstatus");
+function showPinState(set) { pinForm.hidden = set; pinLocked.hidden = !set; }
+GSPin.isSet().then(showPinState);
 pinForm.addEventListener("submit", async (e) => {
   e.preventDefault();
   try {
-    if (await GSPin.isSet()) {
-      const r = await GSPin.verify(oldPin.value);
-      if (!r.ok) { pinStatus.textContent = r.wait ? "استنى " + r.wait + " ثانية." : "الـPIN الحالي غلط."; return; }
-    }
-    await GSPin.setPin(newPin.value);
+    if (newPin.value !== newPin2.value) { pinStatus.textContent = "الـPIN مش متطابق في الخانتين."; return; }
+    await GSPin.setPin(newPin.value);      // refuses if a PIN already exists
     await GSPin.lock();
     pinForm.reset();
-    pinStatus.textContent = "اتحفظ الـPIN.";
-    oldPin.hidden = oldLabel.hidden = false; oldPin.required = true;
+    showPinState(true);
+    pinStatus.textContent = "اتحفظ الـPIN. مش هتقدر تغيره.";
   } catch (err) { pinStatus.textContent = String((err && err.message) || err); }
 });
