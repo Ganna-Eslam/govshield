@@ -127,8 +127,10 @@ def stage_app(destination):
     if app.exists():
         raise SystemExit('An app folder already exists in the output. Build or stage in a fresh folder.')
     (app / 'local-service').mkdir(parents=True)
-    for name in ('main.py', 'file_protect.py', 'data_qa.py'):
-        shutil.copyfile(ROOT / 'local-service' / name, app / 'local-service' / name)
+    # every module of the service (main.py imports chat_code, local_calc, data_qa, ...): a fixed list of names
+    # left new modules out of the installer before, and the service failed at start with ModuleNotFoundError.
+    for src in sorted((ROOT / 'local-service').glob('*.py')):
+        shutil.copyfile(src, app / 'local-service' / src.name)
     # table agent (Phase 2): the data engine and Hend's engine-data, read from the app folder like the rest
     for folder in ('govshield_data', 'engine-data', 'core', 'guards'):
         shutil.copytree(ROOT / folder, app / folder,
