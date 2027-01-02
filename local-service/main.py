@@ -107,10 +107,12 @@ class RestoreRequest(BaseModel):
 
 # Pairing: the extension asks for the token itself, so nobody has to copy it. The browser sets the
 # Origin header of an extension and a web page cannot forge it, so only the listed extension IDs get
-# the token. Add the Chrome Web Store ID with GOVSHIELD_EXTENSION_IDS (comma separated).
+# the token. Both of our own IDs are always accepted: the unpacked/dev build and the Chrome Web Store build.
+# GOVSHIELD_EXTENSION_IDS (comma separated) can add more.
 DEV_EXTENSION_ID = "aiciifikkfcecnipcpccckgbgffijjip"
-EXTENSION_IDS = {i.strip() for i in os.environ.get(
-    "GOVSHIELD_EXTENSION_IDS", DEV_EXTENSION_ID).split(",") if i.strip()}
+STORE_EXTENSION_ID = "kfiifdhegcnglhemjllgbbainijlamjk"
+EXTENSION_IDS = {DEV_EXTENSION_ID, STORE_EXTENSION_ID} | {
+    i.strip() for i in os.environ.get("GOVSHIELD_EXTENSION_IDS", "").split(",") if i.strip()}
 
 
 def check_token(token: str | None):

@@ -14,5 +14,16 @@ $mf = Join-Path $tmp "manifest.json"
 $json = Get-Content $mf -Raw | ConvertFrom-Json
 $json.PSObject.Properties.Remove("key")
 ($json | ConvertTo-Json -Depth 20) | Set-Content $mf -Encoding UTF8
-Compress-Archive -Path (Join-Path $tmp "*") -DestinationPath $zip -Force
+# Compress-Archive in Windows PowerShell 5.1 writes "icons\icon16.png" with a backslash, which the store rejects.
+# Build the zip by hand so every entry uses a forward slash.
+Add-Type -AssemblyName System.IO.Compression
+Add-Type -AssemblyName System.IO.Compression.FileSystem
+$fs = [System.IO.File]::Open($zip, [System.IO.FileMode]::Create)
+$za = New-Object System.IO.Compression.ZipArchive($fs, [System.IO.Compression.ZipArchiveMode]::Create)
+$base = (Resolve-Path $tmp).Path.TrimEnd("\") + "\"
+foreach ($f in Get-ChildItem $tmp -Recurse -File) {
+  $name = $f.FullName.Substring($base.Length).Replace("\", "/").TrimStart("/")
+  [System.IO.Compression.ZipFileExtensions]::CreateEntryFromFile($za, $f.FullName, $name, [System.IO.Compression.CompressionLevel]::Optimal) | Out-Null
+}
+$za.Dispose(); $fs.Dispose()
 Write-Host "Store zip: $zip"
